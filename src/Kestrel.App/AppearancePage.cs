@@ -81,7 +81,7 @@ public partial class MainWindow
     private FrameworkElement ThemeCard(Theme t, string name, bool builtIn)
     {
         bool active = string.Equals(_looks.Active, name, StringComparison.OrdinalIgnoreCase);
-        bool edited = active && !builtIn && JsonSerializer.Serialize(Strip(t)) != JsonSerializer.Serialize(Strip(Cur));
+        bool edited = active && JsonSerializer.Serialize(Strip(t)) != JsonSerializer.Serialize(Strip(Cur));
         var stack = new StackPanel();
         var strip = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
         foreach (var k in new[] { "ground", "panel", "raised" })
@@ -105,7 +105,7 @@ public partial class MainWindow
         {
             var acts = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             void A(string label, Action a, string tip) { var b = new Button { Content = label, Style = Ui.S("Ghost"), Height = 22, Padding = new Thickness(6, 0, 6, 0), ToolTip = tip }; b.Click += (_, _) => a(); acts.Children.Add(b); }
-            if (edited) A("Update", () => { var c = Cur.Copy(); c.Name = name; _looks.Saved[_looks.Saved.IndexOf(t)] = c; Looks.Save(_looks); BuildLookLeft(); }, "Save the changes into this theme");
+            if (edited && !builtIn) A("Update", () => { var c = Cur.Copy(); c.Name = name; _looks.Saved[_looks.Saved.IndexOf(t)] = c; Looks.Save(_looks); BuildLookLeft(); }, "Save the changes into this theme");
             A("Rename", () =>
             {
                 string? n = Ui.Ask(this, "Rename theme", "A new name.", name, "Rename", x => x.Length == 0 ? "Give it a name." : _looks.Saved.Any(o => o != t && string.Equals(o.Name, x, StringComparison.OrdinalIgnoreCase)) ? "That name is taken." : null);

@@ -79,6 +79,7 @@ public partial class MainWindow : Window
         _statusTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => UpdateStatus(), Dispatcher);
         _statusTimer.Start();
         BuildKeys();
+        SizeChanged += (_, _) => { if (KeysOpen) { KeysLayer.Visibility = Visibility.Collapsed; ToggleKeys(); } };
         Loaded += (_, _) => { OpenRoot(_settings.RootFolder); View.Focus(); };
     }
 

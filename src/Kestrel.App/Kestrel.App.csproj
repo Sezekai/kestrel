@@ -10,7 +10,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>Kestrel</AssemblyName>
     <RootNamespace>Kestrel.App</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <ApplicationIcon>Assets\kestrel.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>

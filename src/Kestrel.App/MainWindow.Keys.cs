@@ -100,13 +100,17 @@ public partial class MainWindow
     private void ToggleKeys()
     {
         if (KeysOpen) { KeysLayer.Visibility = Visibility.Collapsed; View.Focus(); return; }
-        // flow into as many columns as fit before anything scrolls
+        // as many columns as fit before anything scrolls; when even those aren't enough, the columns get taller and it scrolls
         double maxH = Math.Max(200, ActualHeight - 140);
-        KeysPanel.MaxHeight = maxH;
-        KeysPanel.Height = double.NaN;
         int cols = Math.Max(1, (int)((ActualWidth - 100) / 352));
         KeysPanel.MaxWidth = cols * 352;
+        KeysPanel.MaxHeight = double.PositiveInfinity;
+        KeysPanel.Measure(new Size(352, double.PositiveInfinity));
+        double oneColumn = KeysPanel.DesiredSize.Height;
+        int needed = (int)Math.Ceiling(oneColumn / maxH);
+        KeysPanel.MaxHeight = needed <= cols ? maxH : oneColumn / cols + 60;
         KeysLayer.Visibility = Visibility.Visible;
+        KeysScroll.ScrollToTop();
     }
 
     private void OnKeysButton(object s, RoutedEventArgs e) => ToggleKeys();

@@ -39,9 +39,10 @@ public static class Ui
     public static TextBlock Note(string t) => new() { Text = t, Foreground = R("Faint"), FontSize = Caption, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) };
     public static TextBlock Text(string t, string brush = "Text") => new() { Text = t, Foreground = R(brush), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
 
-    public static Border Keycap(string key, Color? colour = null)
+    public static Border Keycap(string key, Color? colour = null, bool clear = false)
     {
         var b = new Border { Style = S("Keycap"), VerticalAlignment = VerticalAlignment.Center };
+        if (clear) b.Background = Brushes.Transparent;
         if (colour is { } c) b.BorderBrush = new SolidColorBrush(c);
         b.Child = new TextBlock { Text = key, FontFamily = Mono, FontSize = 11, Foreground = colour is { } c2 ? new SolidColorBrush(c2) : R("Text"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         return b;

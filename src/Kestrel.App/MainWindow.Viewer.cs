@@ -328,7 +328,7 @@ public partial class MainWindow
             bool on = on2.Contains(t.Id);
             var c = Looks.ToColor(t.Colour);
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(Ui.Keycap(t.Key, on ? Looks.DarkOn : c));
+            row.Children.Add(Ui.Keycap(t.Key, on ? Looks.DarkOn : c, clear: on));
             row.Children.Add(new TextBlock { Text = t.Name, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             var b = new Button { Content = row, Margin = new Thickness(0, 0, 6, 6), Focusable = false, BorderBrush = new SolidColorBrush(c), ToolTip = $"{t.Key}: {(on ? "take it off" : "put it on")}" };
             if (on) { b.Background = new SolidColorBrush(c); b.Foreground = new SolidColorBrush(Looks.DarkOn); }
@@ -345,7 +345,7 @@ public partial class MainWindow
             var r = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
             var key = new TextBlock { Text = k, Width = 88, Foreground = Ui.R("Sec") };
             r.Children.Add(key);
-            var val = new TextBox { Text = v, IsReadOnly = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0), Height = double.NaN, TextWrapping = TextWrapping.Wrap, Focusable = true, IsTabStop = false };
+            var val = new TextBlock { Text = v, TextWrapping = TextWrapping.Wrap };
             if (mono) val.FontFamily = Ui.Mono;
             r.Children.Add(val);
             p.Children.Add(r);
