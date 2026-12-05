@@ -59,16 +59,14 @@ public partial class MainWindow
             KeysPanel.Children.Add(head);
             foreach (var (keys, does) in rows)
             {
-                var row = new DockPanel { Width = 340, Margin = new Thickness(0, 2, 0, 2) };
-                var caps = new StackPanel { Orientation = Orientation.Horizontal, Width = 150 };
-                foreach (var part in keys.Split("  ·  "))
+                var row = new DockPanel { Width = 340, Margin = new Thickness(0, 2, 12, 2) };
+                var wrap = new WrapPanel { Width = 170 };
+                foreach (var part in keys.Split(new[] { "  ·  ", "  or  " }, StringSplitOptions.RemoveEmptyEntries))
                 {
-                    var cap = new Border { Style = (Style)FindResource("Keycap"), Margin = new Thickness(0, 0, 4, 0), HorizontalAlignment = HorizontalAlignment.Left };
-                    cap.Child = new TextBlock { Text = part, FontFamily = (FontFamily)FindResource("MonoFont"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
-                    caps.Children.Add(cap);
+                    var cap = new Border { Style = (Style)FindResource("Keycap"), Margin = new Thickness(0, 1, 4, 1), HorizontalAlignment = HorizontalAlignment.Left };
+                    cap.Child = new TextBlock { Text = part.Trim(), FontFamily = (FontFamily)FindResource("MonoFont"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+                    wrap.Children.Add(cap);
                 }
-                var wrap = new WrapPanel { Width = 150 };
-                foreach (UIElement c in caps.Children.Cast<UIElement>().ToList()) { caps.Children.Remove(c); wrap.Children.Add(c); }
                 DockPanel.SetDock(wrap, Dock.Left);
                 row.Children.Add(wrap);
                 row.Children.Add(new TextBlock { Text = does, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("Text"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) });

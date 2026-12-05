@@ -17,8 +17,8 @@ public sealed class AppSettings
     public double FolderSize { get; set; } = 170;
 
     // the window
-    public double WinLeft { get; set; } = double.NaN;
-    public double WinTop { get; set; } = double.NaN;
+    public double? WinLeft { get; set; }
+    public double? WinTop { get; set; }
     public double WinWidth { get; set; } = 1440;
     public double WinHeight { get; set; } = 900;
     public bool WinMax { get; set; } = true;
@@ -28,14 +28,14 @@ public sealed class AppSettings
 
     public string CacheDir => string.IsNullOrWhiteSpace(CacheFolder) ? AppPaths.DefaultCache : CacheFolder;
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
     public static AppSettings Load()
     {
         try
         {
             if (File.Exists(AppPaths.SettingsFile))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile)) ?? new AppSettings();
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), Json) ?? new AppSettings();
         }
         catch (Exception e) { AppLog.Warn("Settings couldn't be read, so the defaults are used: " + e.Message); }
         return new AppSettings();

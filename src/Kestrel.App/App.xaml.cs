@@ -33,7 +33,7 @@ public partial class App : Application
         if (!SelfTest && !TakeInstance()) { Shutdown(); return; }
         var w = new MainWindow();
         MainWindow = w;
-        if (SelfTest) w.ContentRendered += async (_, _) => { int code = await w.RunSelfTest(); Shutdown(code); };
+        if (SelfTest) w.ContentRendered += async (_, _) => { int code = await w.RunSelfTest(); ShutdownMode = ShutdownMode.OnExplicitShutdown; Shutdown(code); };
         w.Show();
     }
 

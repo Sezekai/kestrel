@@ -164,8 +164,7 @@ public partial class MainWindow
             AppLog.Info($"Self-test finished with code {code}: {_files.Count} files, {_files.Values.Count(f => f.Thumb == 1)} thumbnails.");
         }
         catch (Exception e) { AppLog.Error("Self-test failed: " + e); code = 1; }
-        Close();
-        return code;
+        return code;      // the app closes the window and ends with this code
     }
 
     private void Shot(string name)

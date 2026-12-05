@@ -527,9 +527,9 @@ public partial class MainWindow : Window
 
     private void RestoreWindow()
     {
-        if (!double.IsNaN(_settings.WinLeft) && !double.IsNaN(_settings.WinTop))
+        if (_settings.WinLeft is double left && _settings.WinTop is double top && !double.IsNaN(left) && !double.IsNaN(top))
         {
-            var r = new Rect(_settings.WinLeft, _settings.WinTop, _settings.WinWidth, _settings.WinHeight);
+            var r = new Rect(left, top, _settings.WinWidth, _settings.WinHeight);
             if (r.IntersectsWith(new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight)))
             {
                 WindowStartupLocation = WindowStartupLocation.Manual;
