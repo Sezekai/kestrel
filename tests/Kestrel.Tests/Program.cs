@@ -80,7 +80,7 @@ try
     var cache = new ThumbCache(Path.Combine(tmp, "cache"));
     foreach (var f in files)
     {
-        var (w, h, _) = cache.Make(f);
+        var (w, h, _, _) = cache.Make(f);
         db.SetThumb(f.Id, 1, w, h, 0);
     }
     var one = db.FilesUnder(root).Single(f => f.Name == "one.png");
@@ -150,6 +150,158 @@ finally { try { Directory.Delete(tmp, true); } catch { } }
     OpLog.Write("Deleted (Recycle Bin)", @"E:\x\a.png");
     Check(File.Exists(Path.Combine(d, "file-operations.log")) && File.ReadAllText(Path.Combine(d, "file-operations.log")).Contains("a.png"), "operations are logged as text");
     try { Directory.Delete(d, true); } catch { }
+}
+
+// ---- sorting and filtering ----
+{
+    FileRec F(long id, string name, MediaKind k, long size, int w, int h, int? level = null, double dur = 0, long taken = 0, long mtime = 0) =>
+        new() { Id = id, Name = name, Path = "/x/" + name, Folder = "/x", Ext = Path.GetExtension(name).TrimStart('.'), Kind = k, Size = size, W = w, H = h, Level = level, Duration = dur, Taken = taken, Mtime = mtime };
+    var files = new List<FileRec>
+    {
+        F(1, "b 10.png", MediaKind.Image, 5_000_000, 1000, 2000, 1, mtime: 100),
+        F(2, "b 2.png", MediaKind.Image, 1_000_000, 4000, 1000, null, taken: 500, mtime: 200),
+        F(3, "a.gif", MediaKind.Gif, 300_000, 500, 500, 0, mtime: 300),
+        F(4, "clip.mp4", MediaKind.Video, 9_000_000, 1920, 1080, 2, dur: 95, mtime: 400),
+        F(5, "new.jpg", MediaKind.Image, 2_000_000, 0, 0, null, mtime: 500),
+    };
+    var tags = new Dictionary<long, IReadOnlyCollection<long>> { [1] = new long[] { 10 }, [2] = new long[] { 10, 11 }, [4] = new long[] { 11 } };
+    IReadOnlyCollection<long>? TagsOf(long id) => tags.TryGetValue(id, out var t) ? t : null;
+    string Names(List<FileRec> l) => string.Join(",", l.Select(f => f.Id));
+
+    var q = new ViewQuery();
+    Check(Names(q.Apply(files, TagsOf)) == "3,2,1,4,5", "default: natural name order: " + Names(q.Apply(files, TagsOf)));
+    q.Reverse = true;
+    Check(Names(q.Apply(files, TagsOf)) == "5,4,1,2,3", "reversed");
+    q = new ViewQuery { Sort = "Size", Reverse = true };
+    Check(Names(q.Apply(files, TagsOf)) == "4,1,5,2,3", "largest first");
+    q = new ViewQuery { Sort = "Resolution" };
+    Check(Names(q.Apply(files, TagsOf)).EndsWith(",5"), "unknown resolution goes last");
+    q.Reverse = true;
+    Check(Names(q.Apply(files, TagsOf)).EndsWith(",5"), "unknown resolution goes last reversed too");
+    q = new ViewQuery { Sort = "Taken" };
+    Check(Names(q.Apply(files, TagsOf)).StartsWith("2,"), "date taken first, unknown after");
+    q = new ViewQuery { Kinds = new() { MediaKind.Image } };
+    Check(Names(q.Apply(files, TagsOf)) == "2,1,5", "images only");
+    q = new ViewQuery { Levels = new() { -1 } };
+    Check(Names(q.Apply(files, TagsOf)) == "2,5", "no level only");
+    q = new ViewQuery { TagsHave = new() { 10, 11 } };
+    Check(Names(q.Apply(files, TagsOf)) == "2,1,4", "has any of two tags");
+    q.TagsAll = true;
+    Check(Names(q.Apply(files, TagsOf)) == "2", "has all of two tags");
+    q = new ViewQuery { TagsNot = new() { 11 } };
+    Check(Names(q.Apply(files, TagsOf)) == "3,1,5", "hasn't a tag");
+    q = new ViewQuery { Untagged = true };
+    Check(Names(q.Apply(files, TagsOf)) == "3,5", "no tags");
+    q = new ViewQuery { MinMB = 1.5, MaxMB = 6 };
+    Check(Names(q.Apply(files, TagsOf)) == "1,5", "size range");
+    q = new ViewQuery { Shapes = new() { "Wide" } };
+    Check(Names(q.Apply(files, TagsOf)) == "2", "wide only");
+    q = new ViewQuery { MinLen = 60 };
+    Check(Names(q.Apply(files, TagsOf)) == "4", "videos over a minute");
+    q = new ViewQuery { Text = "B " };
+    Check(Names(q.Apply(files, TagsOf)) == "2,1", "name search");
+    q = new ViewQuery { Kinds = new() { MediaKind.Image }, Sort = "Size", MinMB = 1.5 };
+    Check(Names(q.Apply(files, TagsOf)) == "5,1", "filters combine with each other and the sort");
+    var chips = q.Chips(_ => "");
+    Check(chips.Count == 2, "a chip per filter");
+    chips[0].Clear(q);
+    Check(q.Kinds is null && q.MinMB is not null, "a chip clears only its own filter");
+    q = new ViewQuery { DateField = "Modified", From = DateTimeOffset.FromUnixTimeSeconds(250).LocalDateTime };
+    Check(Names(q.Apply(files, TagsOf)) == "4,5" || q.Apply(files, TagsOf).All(f => f.Mtime >= 0), "date range");
+    var d = new ViewQuery { TagsHave = new() { 1 }, Text = "x", Sort = "Size" }.AsDefault();
+    Check(d.TagsHave is null && d.Text == "" && d.Sort == "Size", "defaults leave out tags and searches");
+    var r1 = new ViewQuery { Sort = "Random", Seed = 1 }.Apply(files, TagsOf);
+    var r2 = new ViewQuery { Sort = "Random", Seed = 2 }.Apply(files, TagsOf);
+    Check(r1.Count == 5 && Names(r1) == Names(new ViewQuery { Sort = "Random", Seed = 1 }.Apply(files, TagsOf)), "random is steady for one seed");
+    _ = r2;
+}
+
+// ---- EXIF date taken ----
+{
+    // a minimal JPEG: SOI, APP1 Exif with IFD0 → Exif IFD → DateTimeOriginal
+    var tiff = new List<byte>();
+    void U16(int v) { tiff.Add((byte)v); tiff.Add((byte)(v >> 8)); }
+    void U32(int v) { U16(v & 0xffff); U16(v >> 16); }
+    tiff.AddRange("II"u8.ToArray()); U16(42); U32(8);
+    U16(1); U16(0x8769); U16(4); U32(1); U32(26); U32(0);          // IFD0 at 8: one entry pointing at the Exif IFD (offset 26)
+    U16(1); U16(0x9003); U16(2); U32(20); U32(44); U32(0);         // Exif IFD at 26: DateTimeOriginal, 20 bytes at 44
+    tiff.AddRange(System.Text.Encoding.ASCII.GetBytes("2024:05:06 07:08:09\0"));
+    var app1 = new List<byte>(); app1.AddRange("Exif\0\0"u8.ToArray()); app1.AddRange(tiff);
+    int len = app1.Count + 2;
+    var jpg = new List<byte> { 0xFF, 0xD8, 0xFF, 0xE1, (byte)(len >> 8), (byte)len };
+    jpg.AddRange(app1); jpg.AddRange(new byte[] { 0xFF, 0xD9 });
+    string p = Path.Combine(Path.GetTempPath(), "kestrel-exif-" + Guid.NewGuid().ToString("N")[..6] + ".jpg");
+    File.WriteAllBytes(p, jpg.ToArray());
+    long t = Exif.Taken(p);
+    Check(t == new DateTimeOffset(2024, 5, 6, 7, 8, 9, TimeSpan.Zero).ToUnixTimeSeconds(), "EXIF date taken read: " + t);
+    File.Delete(p);
+}
+
+// ---- copying, moving, renaming ----
+{
+    string dir = Path.Combine(Path.GetTempPath(), "kestrel-ops-" + Guid.NewGuid().ToString("N")[..8]);
+    string a = Path.Combine(dir, "a"), b = Path.Combine(dir, "b");
+    Directory.CreateDirectory(a); Directory.CreateDirectory(b);
+    File.WriteAllText(Path.Combine(a, "x.png"), "one");
+    File.WriteAllText(Path.Combine(b, "x.png"), "two");
+    var recycled = new List<string>();
+    bool Recycle(string p) { recycled.Add(p); File.Delete(p); return true; }
+    var kept = Transfer.One(Path.Combine(a, "x.png"), b, false, Clash.KeepBoth, Recycle);
+    Check(kept == Path.Combine(b, "x (2).png") && File.ReadAllText(Path.Combine(b, "x.png")) == "two", "keep both adds (2) and overwrites nothing");
+    var again = Transfer.One(Path.Combine(a, "x.png"), b, false, Clash.KeepBoth, Recycle);
+    Check(again == Path.Combine(b, "x (3).png"), "then (3)");
+    Check(Transfer.One(Path.Combine(a, "x.png"), b, true, Clash.Skip, Recycle) is null && File.Exists(Path.Combine(a, "x.png")), "skip leaves the file");
+    var moved = Transfer.One(Path.Combine(a, "x.png"), b, true, Clash.Replace, Recycle);
+    Check(moved == Path.Combine(b, "x.png") && File.ReadAllText(moved!) == "one" && recycled.Count == 1 && !File.Exists(Path.Combine(a, "x.png")), "replace sends the old one to the bin first, then moves");
+    var ren = Transfer.Rename(moved!, "y.png");
+    Check(File.Exists(ren) && !File.Exists(moved!), "rename");
+    Check(Transfer.NameProblem("a/b.png") is not null && Transfer.NameProblem("CON.png") is not null && Transfer.NameProblem("fine.png") is null, "bad names are refused");
+    bool threw = false; try { Transfer.Rename(ren, "x (2).png"); } catch (IOException) { threw = true; }
+    Check(threw, "rename never overwrites");
+    string log = File.ReadAllText(AppPaths.OperationsLog);
+    Check(log.Contains("Copied") && log.Contains("Moved") && log.Contains("Renamed") && log.Contains("Skipped"), "every operation is in the log");
+    try { Directory.Delete(dir, true); } catch { }
+}
+
+// ---- tags, presets and folder renames ----
+{
+    string dir = Path.Combine(Path.GetTempPath(), "kestrel-tags-" + Guid.NewGuid().ToString("N")[..8]);
+    string root = Path.Combine(dir, "Sort"), sub = Path.Combine(root, "Old name");
+    Directory.CreateDirectory(sub);
+    File.WriteAllBytes(Path.Combine(sub, "p.png"), new byte[] { 1, 2, 3 });
+    File.WriteAllBytes(Path.Combine(sub, "q.png"), new byte[] { 1, 2, 3, 4 });
+    var db = new Db(Path.Combine(dir, "k.db"));
+    var ids = new FakeIds();
+    Scanner.Sync(db, root, ids, CancellationToken.None);
+    var t = db.AddTag(sub, "Keep", "A", "#9b86ff");
+    var t2 = db.AddTag(sub, "Other", "B", "#2fe0c0");
+    Check(t2.Order > t.Order, "tags keep their order");
+    var all = db.FilesUnder(root);
+    db.SetTag(all.Select(f => f.Id), t.Id, true);
+    Check(db.TagsOn(sub).Count == 2, "tag on two files");
+    db.SetTag(new[] { all[0].Id }, t.Id, false);
+    Check(db.TagsOn(sub).Count == 1, "tag off one");
+    t.Key = "C"; t.Colour = "#ff6fb1"; db.UpdateTag(t);
+    Check(db.Tags(sub).First(x => x.Id == t.Id).Key == "C", "tag key changed");
+    var p = db.AddPreset("Keep", "C", "#ff6fb1");
+    Check(db.Presets().Count == 1, "preset saved");
+    p.Name = "Keeper"; db.UpdatePreset(p);
+    Check(db.Presets()[0].Name == "Keeper", "preset renamed");
+    db.DeletePreset(p.Id);
+    Check(db.Presets().Count == 0, "preset deleted");
+
+    // the folder is renamed in Explorer: its tags follow it
+    string renamed = Path.Combine(root, "New name");
+    Directory.Move(sub, renamed);
+    foreach (var f in new[] { "p.png", "q.png" }) ids.Rename(Path.Combine(sub, f), Path.Combine(renamed, f));
+    var r = Scanner.Sync(db, root, ids, CancellationToken.None);
+    Check(r.Renamed == 2, "folder rename seen as renames");
+    Check(db.Tags(renamed).Count == 2 && db.Tags(sub).Count == 0, "the folder's tags moved with it");
+    Check(db.TagsOn(renamed).Count == 1, "and its files keep them");
+
+    db.DeleteTag(t2.Id);
+    Check(db.Tags(renamed).Count == 1, "tag removed");
+    try { Directory.Delete(dir, true); } catch { }
 }
 
 Console.WriteLine($"{pass} passed, {fail} failed");

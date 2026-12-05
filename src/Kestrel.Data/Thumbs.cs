@@ -27,9 +27,9 @@ public sealed class ThumbCache
     public static float ClampAspect(int w, int h) => h <= 0 ? 1f : Math.Clamp(w / (float)h, MinAspect, MaxAspect);
 
     /// <summary>Makes and saves the thumbnail. Returns the file's real size, and its length for a video.</summary>
-    public (int w, int h, double dur) Make(FileRec f)
+    public (int w, int h, double dur, long taken) Make(FileRec f)
     {
-        int w, h; double dur = 0;
+        int w, h; double dur = 0; long taken = f.Kind == MediaKind.Image ? Exif.Taken(f.Path) : 0;
         SKBitmap bmp;
         if (f.Kind == MediaKind.Video)
         {
@@ -50,7 +50,7 @@ public sealed class ThumbCache
             File.Move(tmp, p, overwrite: true);
         }
         finally { bmp.Dispose(); }
-        return (w, h, dur);
+        return (w, h, dur, taken);
     }
 
     private static SKBitmap Ensure(SKBitmap b)
@@ -176,7 +176,7 @@ public sealed class ThumbWorker : IDisposable
     private int _busy;
 
     public JobProgress? Job { get; private set; }
-    public event Action<long, int, int, double>? Made;       // id, w, h, duration
+    public event Action<long, int, int, double, long>? Made;       // id, w, h, duration, taken
     public event Action<long, string>? Failed;
     public event Action? Idle;
     public volatile bool Paused;
@@ -254,9 +254,9 @@ public sealed class ThumbWorker : IDisposable
             try
             {
                 if (!File.Exists(f.Path)) { lock (_lock) Job?.Step(); continue; }
-                var (w, h, dur) = _cache.Make(f);
-                _db.SetThumb(f.Id, 1, w, h, dur);
-                Made?.Invoke(f.Id, w, h, dur);
+                var (w, h, dur, taken) = _cache.Make(f);
+                _db.SetThumb(f.Id, 1, w, h, dur, taken);
+                Made?.Invoke(f.Id, w, h, dur, taken);
             }
             catch (Exception e)
             {

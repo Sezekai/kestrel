@@ -53,6 +53,16 @@ public sealed class MediaGrid : FrameworkElement
     public Func<long, bool>? IsTicked { get; set; }
     public Func<FileRec, TileMarks>? Marks { get; set; }
     public bool AnyTicked { get; set; }
+    /// <summary>A live picture for a tile instead of its thumbnail: a GIF's current frame, or a playing video's.</summary>
+    public Func<FileRec, Rect, ImageSource?>? Live { get; set; }
+    /// <summary>The file tiles drawn this time (index, file, rectangle on screen), so GIFs and videos know what's showing.</summary>
+    public Action<List<(int index, FileRec file, Rect rect)>>? Shown { get; set; }
+    /// <summary>Files drawn faded (cut, waiting to be pasted).</summary>
+    public Func<FileRec, bool>? Dim { get; set; }
+    /// <summary>How far a previewing video is (0..1), NaN when it isn't playing.</summary>
+    public Func<long, double>? Progress { get; set; }
+    public event Action<int>? HoverChanged;
+    public int HoverIndex => _hover;
 
     public event Action? OffsetChanged;
     public event Action<int>? Activated;
@@ -252,10 +262,10 @@ public sealed class MediaGrid : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         int h = HitTest(e.GetPosition(this));
-        if (h != _hover) { _hover = h; InvalidateVisual(); }
+        if (h != _hover) { _hover = h; InvalidateVisual(); HoverChanged?.Invoke(h); }
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e) { if (_hover != -1) { _hover = -1; InvalidateVisual(); } }
+    protected override void OnMouseLeave(MouseEventArgs e) { if (_hover != -1) { _hover = -1; InvalidateVisual(); HoverChanged?.Invoke(-1); } }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
@@ -286,7 +296,7 @@ public sealed class MediaGrid : FrameworkElement
     private static readonly Typeface Face = new(new FontFamily(new Uri("pack://application:,,,/"), "./Assets/Fonts/inter/#Inter"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
     private static readonly Typeface FaceBold = new(new FontFamily(new Uri("pack://application:,,,/"), "./Assets/Fonts/inter/#Inter"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private static readonly Typeface IconFace = new("Segoe Fluent Icons");
-    public static readonly Color[] LevelColours = { Color.FromRgb(0x52, 0xd3, 0x9a), Color.FromRgb(0xf2, 0xb6, 0x4c), Color.FromRgb(0xf0, 0x61, 0x6d) };
+    public static Color[] LevelColours = { Color.FromRgb(0x52, 0xd3, 0x9a), Color.FromRgb(0xf2, 0xb6, 0x4c), Color.FromRgb(0xf0, 0x61, 0x6d) };
     public static readonly string[] LevelNames = { "General", "NSFW", "Very" };
     private static T Freeze<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
@@ -314,7 +324,9 @@ public sealed class MediaGrid : FrameworkElement
         Images.SetWanted(wanted);
 
         Brush stage = Res("Stage"), raised = Res("Raised"), text = Res("Text"), faint = Res("Faint"), accent = Res("Accent"), sel = Res("SelTint");
-        var accentPen = new Pen(accent, 2); accentPen.Freeze();
+        double ow = Application.Current.Resources["OutlineWidth"] is double w0 ? w0 : 2;
+        var accentPen = new Pen(Res("OutlineBrush"), ow); accentPen.Freeze();
+        var shown = new List<(int, FileRec, Rect)>();
         var hoverPen = new Pen(Res("Line2"), 1); hoverPen.Freeze();
         foreach (int i in _visible)
         {
@@ -323,9 +335,13 @@ public sealed class MediaGrid : FrameworkElement
             var entry = _items[i];
             if (entry.Folder is { } fo) { DrawFolder(dc, fo, r, i, scale, raised, stage, text, faint, accentPen, hoverPen); continue; }
             var f = entry.File!;
-            dc.PushClip(new RectangleGeometry(r, 5, 5));
+            shown.Add((i, f, r));
+            double rc = Math.Max(0, (Application.Current.Resources["RcValue"] is double rv ? rv : 6) - 1);
+            bool dim = Dim?.Invoke(f) == true;
+            if (dim) dc.PushOpacity(0.4);
+            dc.PushClip(new RectangleGeometry(r, rc, rc));
             dc.DrawRectangle(stage, null, r);
-            var bmp = Images.Get(f.Id, r.Width * scale);
+            ImageSource? bmp = Live?.Invoke(f, r) ?? Images.Get(f.Id, r.Width * scale);
             if (bmp is not null) DrawFill(dc, bmp, r, true);
             else if (f.Thumb == 2) DrawGlyph(dc, "", r, faint);     // couldn't be made
             bool ticked = IsTicked?.Invoke(f.Id) == true;
@@ -344,13 +360,17 @@ public sealed class MediaGrid : FrameworkElement
                 }
             }
             if (marks.Level is int lv and >= 0 and <= 2) DrawPill(dc, LevelNames[lv], LevelColours[lv], new Point(r.X + 6, r.Y + 6));
-            if (f.Kind == MediaKind.Video) DrawLabel(dc, f.Duration > 0 ? Human.Clock(f.Duration) : "Video", r, true);
+            double prog = Progress?.Invoke(f.Id) ?? double.NaN;
+            if (!double.IsNaN(prog)) TimelineArt.Draw(dc, r.X, r.Width, r.Bottom - 2, prog, double.NaN, false, f.Duration, VisualTreeHelper.GetDpi(this).PixelsPerDip, double.NaN);
+            else if (f.Kind == MediaKind.Video) DrawLabel(dc, f.Duration > 0 ? Human.Clock(f.Duration) : "Video", r, true);
             else if (f.Kind == MediaKind.Gif) DrawLabel(dc, "GIF", r, true);
             if (ticked || (AnyTicked && i == _hover)) DrawTick(dc, r, ticked, accent);
             dc.Pop();
-            if (i == _selected) dc.DrawRoundedRectangle(null, accentPen, Rect.Inflate(r, 1.5, 1.5), 6, 6);
-            else if (i == _hover) dc.DrawRoundedRectangle(null, hoverPen, Rect.Inflate(r, 0.5, 0.5), 5.5, 5.5);
+            if (dim) dc.Pop();
+            if (i == _selected) dc.DrawRoundedRectangle(null, accentPen, Rect.Inflate(r, ow * 0.75, ow * 0.75), rc + 1, rc + 1);
+            else if (i == _hover) dc.DrawRoundedRectangle(null, hoverPen, Rect.Inflate(r, 0.5, 0.5), rc + 0.5, rc + 0.5);
         }
+        Shown?.Invoke(shown);
     }
 
     private void DrawFolder(DrawingContext dc, FolderInfo fo, Rect r, int i, double scale, Brush raised, Brush stage, Brush text, Brush faint, Pen accentPen, Pen hoverPen)

@@ -19,7 +19,7 @@ public partial class MainWindow
     {
         // tiles whose real shape just became known: lay out again (a few times a second at most)
         if (_shapeDirty) { _shapeDirty = false; View.ShapesChanged(); }
-        var job = _scanJob is { Finished: false } s ? s : _thumbs.Job is { Finished: false } t ? t : null;
+        var job = _opJob is { Finished: false } o ? o : _scanJob is { Finished: false } s ? s : _thumbs.Job is { Finished: false } t ? t : null;
         var thumbJob = _thumbs.Job;
         if (job is null)
         {
@@ -115,31 +115,6 @@ public partial class MainWindow
 
     private static void OpenPath(string p) { try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true }); } catch { } }
 
-    // ---- this folder's tag keys, always in the bottom bar ----
-
-    private void UpdateTagKeys()
-    {
-        TagKeys.Children.Clear();
-        var shown = View.Items.Where(i => i.File is not null).Select(i => i.File!).ToList();
-        for (int lv = 0; lv < 3; lv++)
-        {
-            int count = shown.Count(f => f.Level == lv);
-            TagKeys.Children.Add(TagChip(MediaGrid.LevelNames[lv][0].ToString(), MediaGrid.LevelNames[lv], MediaGrid.LevelColours[lv], count));
-        }
-    }
-
-    private FrameworkElement TagChip(string key, string name, Color colour, int count)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        var cap = new Border { Style = (Style)FindResource("Keycap"), BorderBrush = new SolidColorBrush(colour) };
-        cap.Child = new TextBlock { Text = key, FontFamily = (FontFamily)FindResource("MonoFont"), FontSize = 11, Foreground = new SolidColorBrush(colour), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-        row.Children.Add(cap);
-        row.Children.Add(new TextBlock { Text = name, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-        row.Children.Add(new TextBlock { Text = count.ToString("N0"), Margin = new Thickness(5, 0, 0, 0), Foreground = (Brush)FindResource("Faint"), VerticalAlignment = VerticalAlignment.Center });
-        row.ToolTip = $"Press {key} to set or clear {name} on the ticked files (or the chosen one)";
-        return row;
-    }
-
     // ---- the build's self-test ----
 
     /// <summary>Opens each screen, saves a picture of it, and fails if anything went wrong.</summary>
@@ -148,19 +123,88 @@ public partial class MainWindow
         int code = 0;
         try
         {
-            await Task.Delay(4000);
-            Shot("1-folders");
-            if (View.FolderCount > 0) { OnActivated(0); await Task.Delay(2500); Shot("2-inside-folder"); OnBack(null, null); await Task.Delay(800); }
-            SecAll.IsChecked = true; await Task.Delay(2500); Shot("3-all");
-            LayRows.IsChecked = true; await Task.Delay(800); Shot("4-rows");
-            LayGrid.IsChecked = true; await Task.Delay(800); Shot("5-grid");
+            await Task.Delay(5000);
+            Shot("01-folders");
+            // into the folder with the most files
+            int big = -1, most = -1;
+            for (int i = 0; i < View.FolderCount; i++) if (View.Items[i].Folder!.Files > most) { most = View.Items[i].Folder!.Files; big = i; }
+            if (big >= 0) { OnActivated(big); await Task.Delay(3000); }
+
+            // a tag of this folder, on two files; levels on two others
+            var files = View.Items.Where(x => x.File is not null).Select(x => x.File!).ToList();
+            if (files.Count >= 4)
+            {
+                var keep = _db.AddTag(_scope, "Keep", "A", Looks.Category[0]);
+                var redo = _db.AddTag(_scope, "Redo", "B", Looks.Category[2]);
+                _tags.Add(keep); _tags.Add(redo);
+                ToggleTag(keep, files.Take(2).ToList());
+                ToggleTag(redo, files.Skip(1).Take(1).ToList());
+                SetLevelOn(files.Skip(2).Take(1).ToList(), 1);
+                SetLevelOn(files.Skip(3).Take(1).ToList(), 2);
+                SetLevelOn(files.Take(1).ToList(), 0);
+                AfterTagsChanged();
+                _db.AddPreset("Keep", "A", Looks.Category[0]);
+                await Task.Delay(800);
+                Shot("02-tagged");
+                if (_db.TagsOn(_scope).Count != 2) { code = 5; AppLog.Info("Self-test: tags weren't saved."); }
+            }
+
+            // sort and filter
+            Query.Sort = "Size"; Query.Reverse = true; Query.Kinds = new() { MediaKind.Image }; Query.Levels = new() { -1, 0 };
+            ApplyQuery(); await Task.Delay(800);
+            Shot("03-sorted-filtered");
+            Query.ClearFilters(); Query.ClearSort(); ApplyQuery();
+
+            // the viewer: a picture, then a GIF and a video if there are any
+            int first = View.Items.ToList().FindIndex(x => x.File is { Kind: MediaKind.Image });
+            if (first >= 0)
+            {
+                OpenViewer(first); await Task.Delay(2500); Shot("04-viewer-picture");
+                int gif = _vList.FindIndex(x => x.Kind == MediaKind.Gif);
+                if (gif >= 0) { ViewerGo(gif); await Task.Delay(2500); Shot("05-viewer-gif"); }
+                int vid = _vList.FindIndex(x => x.Kind == MediaKind.Video);
+                if (vid >= 0) { ViewerGo(vid); await Task.Delay(4000); Shot("06-viewer-video"); }
+                CloseViewer();
+            }
+
+            // file operations: copy one in, rename the copy (keeping its tag), then delete it
+            if (_place.Section == "Folders" && files.Count > 0)
+            {
+                var src = files[0];
+                string copy = Transfer.One(src.Path, _place.Folder, false, Clash.KeepBoth, p => RecycleBin.Send(p, out _))!;
+                Rescan(false); await Task.Delay(2500);
+                var c = _files.Values.FirstOrDefault(f => string.Equals(f.Path, copy, StringComparison.OrdinalIgnoreCase));
+                if (c is null) { code = 6; AppLog.Info("Self-test: the copy didn't show up."); }
+                else
+                {
+                    ToggleTag(_tags[0], new() { c });
+                    string renamed = Transfer.Rename(c.Path, "renamed copy" + Path.GetExtension(c.Path));
+                    Rescan(false); await Task.Delay(2500);
+                    var r = _files.Values.FirstOrDefault(f => string.Equals(f.Path, renamed, StringComparison.OrdinalIgnoreCase));
+                    if (r is null || r.Id != c.Id) { code = 7; AppLog.Info("Self-test: a renamed file wasn't recognised as the same file."); }
+                    else if (!(_db.TagsOn(_scope).TryGetValue(r.Id, out var tl) && tl.Contains(_tags[0].Id))) { code = 8; AppLog.Info("Self-test: a renamed file lost its tag."); }
+                    if (r is not null && RecycleBin.Has(r.Path)) { DeleteFiles(new() { r }); await Task.Delay(3000); if (File.Exists(renamed)) { code = 9; AppLog.Info("Self-test: delete didn't send the file to the Recycle Bin."); } }
+                    else AppLog.Info("Self-test: this drive has no Recycle Bin, so delete wasn't tried.");
+                }
+                Shot("07-after-file-ops");
+            }
+
+            SecAll.IsChecked = true; await Task.Delay(2500); Shot("08-all");
+            LayRows.IsChecked = true; await Task.Delay(800); Shot("09-rows");
+            LayGrid.IsChecked = true; await Task.Delay(800); Shot("10-grid");
             LayMasonry.IsChecked = true;
-            ToggleKeys(); await Task.Delay(500); Shot("6-keys"); ToggleKeys();
-            OpenSettings(); await Task.Delay(1500); Shot("7-settings"); CloseSettings();
-            ShowLog(); await Task.Delay(400); Shot("8-log"); HideLog();
+            ToggleKeys(); await Task.Delay(500); Shot("11-keys"); ToggleKeys();
+            OpenSettings(); await Task.Delay(1500); Shot("12-settings"); CloseSettings();
+            OpenLook(); await Task.Delay(1500); Shot("13-look");
+            _looks.Current = new Theme { Background = new(Looks.Backgrounds["indigo"].Colours) }; _looks.Current.Accent.Stops = new() { "#2fe0c0", "#9b86ff" }; _looks.Current.Font.Family = "Geist";
+            LookChanged(rebuild: true); await Task.Delay(1200); Shot("14-look-indigo");
+            _looks.Current = new Theme(); LookChanged(rebuild: true); CloseSettings();
+            ShowLog(); await Task.Delay(400); Shot("15-log"); HideLog();
             if (AppLog.All.Any(l => l.Level == AppLog.Level.Error)) { code = 2; AppLog.Info("Self-test: the log has errors."); }
             if (_files.Count == 0) { code = 3; AppLog.Info("Self-test: no files were found under the test root."); }
             else if (_files.Values.Count(f => f.Thumb == 1) == 0) { code = 4; AppLog.Info("Self-test: no thumbnails were made."); }
+            if (!File.Exists(AppPaths.OperationsLog)) { code = 10; AppLog.Info("Self-test: the file operations log wasn't written."); }
+            else AppLog.Info("File operations log:\n" + File.ReadAllText(AppPaths.OperationsLog));
             AppLog.Info($"Self-test finished with code {code}: {_files.Count} files, {_files.Values.Count(f => f.Thumb == 1)} thumbnails.");
         }
         catch (Exception e) { AppLog.Error("Self-test failed: " + e); code = 1; }

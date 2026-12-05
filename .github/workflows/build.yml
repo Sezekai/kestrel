@@ -67,6 +67,8 @@ jobs:
           1..3 | ForEach-Object { Copy-Item $png "$lib\Pixiv\art $_.png"; Copy-Item $png "$lib\Twitter\NSFW\n $_.png" }
           Copy-Item $png "$lib\loose.png"
           & tools\ffmpeg.exe -v error -f lavfi -i testsrc=duration=3:size=640x360:rate=25 -pix_fmt yuv420p "$lib\Twitter\clip.mp4"
+          & tools\ffmpeg.exe -v error -f lavfi -i testsrc2=duration=2:size=320x240:rate=10 "$lib\Twitter\moving.gif"
+          & tools\ffmpeg.exe -v error -f lavfi -i "mandelbrot=size=1600x1000" -frames:v 1 "$lib\Twitter\big picture.jpg"
           @{ RootFolder = $lib } | ConvertTo-Json | Set-Content (Join-Path $data 'settings.json')
           $env:KESTREL_DATA = $data; $env:KESTREL_ROOT = Join-Path $env:RUNNER_TEMP 'kestrel-root'; $env:KESTREL_SHOTS = $shots
           $p = Start-Process publish/Kestrel/App/Kestrel.exe -ArgumentList '--selftest' -PassThru

@@ -26,10 +26,10 @@ does the automatic sorting; Kestrel is for checking each file yourself: browse a
 ## Build order
 
 1. **v0.1:** window, Folders and All, the grid, thumbnails, watching for changes, G / N / V. ✔
-2. Viewer, folder tags, the bottom bar's tag keys, presets.
-3. File operations and the log.
-4. Sort, filters and their defaults.
-5. GIF and video playback in the grid (Ginkgo's options), then Appearance.
+2. **v0.2:** viewer, folder tags, the bottom bar's tag keys, presets. ✔
+3. **v0.2:** file operations and the log. ✔
+4. **v0.2:** sort, filters and their defaults. ✔
+5. **v0.2:** GIF and video playback in the grid (Ginkgo's options), and Look (Appearance). ✔
 
 ## Decided for this app (differs from STANDARDS.md / DESIGN.md)
 
@@ -51,7 +51,16 @@ Choices the standards leave to each app:
   everything (recognised by its Windows file ID).
 - **No automatic levels:** files in folders called NSFW or Very start with no level, like any other.
 - **No "move everything with a tag" action for now:** filter by a tag, tick all, then cut and paste.
-- **Reserved keys** (tags can't use them): F H I K L M Q R S, 0 and 1.
+- **Reserved keys** (tags can't use them): F H I K L M Q R S, 0 and 1, plus G N V.
+- **A renamed or moved folder keeps its tags** (and its files theirs), whether renamed in Kestrel or in Explorer, as long as the
+  whole folder went together and the new name had no tags of its own.
+- **All's tags stay with a file** wherever it moves under the root; a folder's tags stay with the folder.
+- **Pasting** works into a folder in Folders (not in All). Folders on the clipboard aren't pasted; files are.
+- **Videos in the grid:** one at a time, where the mouse rests (default), on the chosen tile (for the keys), or off. Long GIFs
+  play their first 5 s in the grid (changeable), all of it in the viewer.
+- **The viewer** covers the top bar and grid but leaves the bottom bar, so the tag keys stay in sight; H hides that too.
+- **Date taken** is read from JPEG EXIF; files without one go last when sorting by it and are left out when filtering by it.
+- **Fonts** are the suite's 21, converted to TrueType for WPF (the suite ships .woff2 for Electron).
 - **Storage:** SQLite (`kestrel.db`) for files, levels, tags and presets; JSON for settings.
 
 ## Never in it

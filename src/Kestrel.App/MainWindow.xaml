@@ -5,13 +5,14 @@
         xmlns:local="clr-namespace:Kestrel.App"
         Title="Kestrel" Icon="Assets/kestrel.ico" Width="1440" Height="900" MinWidth="1100" MinHeight="680"
         Background="{DynamicResource Ground}" UseLayoutRounding="True" SnapsToDevicePixels="True"
-        FontFamily="{DynamicResource AppFont}" FontSize="13" TextElement.Foreground="{DynamicResource Text}"
+        FontFamily="{DynamicResource AppFont}" FontSize="{DynamicResource BaseSize}" TextElement.Foreground="{DynamicResource Text}"
         PreviewKeyDown="OnKey" PreviewMouseDown="OnMouseButtons" StateChanged="OnStateChanged" Closing="OnClosing">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome x:Name="Chrome" CaptionHeight="32" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False" CornerRadius="0"/>
     </shell:WindowChrome.WindowChrome>
     <Grid x:Name="Frame">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -59,26 +60,65 @@
 
                 <!-- right-hand side -->
                 <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE713;" Click="OnSettings" ToolTip="Settings (S)"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE9F9;" Click="OnLogButton" ToolTip="Log (L)"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE765;" Click="OnKeysButton" ToolTip="Keyboard shortcuts (K)" Margin="8,0,0,0"/>
-                <Slider x:Name="SizeSlider" DockPanel.Dock="Right" Width="120" Minimum="80" Maximum="900" VerticalAlignment="Center" Margin="10,0,0,0"
-                        ValueChanged="OnSizeSlider" ToolTip="Tile size (+ and −, or Ctrl + mouse wheel)" IsTabStop="False"/>
-                <Border Style="{StaticResource Track}" DockPanel.Dock="Right">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE790;" Click="OnLookButton" ToolTip="Look: colours, font and shape"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8A5;" Click="OnLogButton" ToolTip="Log (L)"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE765;" Click="OnKeysButton" ToolTip="Keyboard shortcuts (K)"/>
+                <Button x:Name="QuickBtn" DockPanel.Dock="Right" Click="OnQuickButton" Margin="8,0,4,0" ToolTip="GIF and video playback (Q)">
                     <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="LayMasonry" Style="{StaticResource Seg}" Content="Masonry" Checked="OnLayout" ToolTip="Columns of pictures in their own shapes"/>
-                        <RadioButton x:Name="LayRows" Style="{StaticResource Seg}" Content="Rows" Checked="OnLayout" ToolTip="Rows of equal height"/>
-                        <RadioButton x:Name="LayGrid" Style="{StaticResource Seg}" Content="Grid" Checked="OnLayout" ToolTip="Equal square cells"/>
+                        <TextBlock Text="&#xE714;" FontFamily="{DynamicResource IconFont}" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                        <TextBlock Text="Playback" VerticalAlignment="Center"/>
                     </StackPanel>
-                </Border>
-                <Button x:Name="RootBtn" DockPanel.Dock="Right" Content="Change root…" Click="OnChangeRoot" Margin="0,0,10,0" ToolTip="Choose the folder Kestrel works in"/>
+                </Button>
+                <Button x:Name="TagsBtn" DockPanel.Dock="Right" Click="OnTagsButton" Margin="8,0,0,0" ToolTip="This folder's tags: add, change keys and colours, presets (T)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE8EC;" FontFamily="{DynamicResource IconFont}" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                        <TextBlock x:Name="TagsBtnText" Text="Tags" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="RootBtn" DockPanel.Dock="Right" Content="Change root…" Click="OnChangeRoot" Margin="8,0,0,0" ToolTip="Choose the folder Kestrel works in"/>
 
                 <!-- where you are: the root, then each folder down to this one -->
                 <StackPanel x:Name="Crumbs" Orientation="Horizontal" VerticalAlignment="Center" ClipToBounds="True"/>
             </DockPanel>
         </Border>
 
+        <!-- Summary line: find, sort, filter (with a chip for each filter in use), and how the grid looks -->
+        <Border x:Name="SummaryBar" Grid.Row="2" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,6">
+            <DockPanel>
+                <Slider x:Name="SizeSlider" DockPanel.Dock="Right" Width="110" Minimum="80" Maximum="900" VerticalAlignment="Center" Margin="8,0,0,0"
+                        ValueChanged="OnSizeSlider" ToolTip="Tile size (+ and −, or Ctrl + mouse wheel)" IsTabStop="False"/>
+                <Border Style="{StaticResource Track}" DockPanel.Dock="Right" VerticalAlignment="Top">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="LayMasonry" Style="{StaticResource Seg}" Content="Masonry" Checked="OnLayout" ToolTip="Columns of pictures in their own shapes"/>
+                        <RadioButton x:Name="LayRows" Style="{StaticResource Seg}" Content="Rows" Checked="OnLayout" ToolTip="Rows of equal height"/>
+                        <RadioButton x:Name="LayGrid" Style="{StaticResource Seg}" Content="Grid" Checked="OnLayout" ToolTip="Equal cells, each picture whole"/>
+                    </StackPanel>
+                </Border>
+                <Grid DockPanel.Dock="Left" Width="190" VerticalAlignment="Top">
+                    <TextBox x:Name="SearchBox" TextChanged="OnSearchChanged" ToolTip="Show only files whose name has this (/ to jump here; Enter or Esc goes back to the grid)" Padding="24,0,6,0"/>
+                    <TextBlock Text="&#xE721;" FontFamily="{DynamicResource IconFont}" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="8,1,0,0" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="SearchHint" Text="Filter names   /" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="27,0,0,0" IsHitTestVisible="False"/>
+                </Grid>
+                <Button x:Name="SortBtn" DockPanel.Dock="Left" Click="OnSortButton" Margin="8,0,0,0" VerticalAlignment="Top" ToolTip="Sort the files">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Sort: " Foreground="{DynamicResource Sec}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="SortText" Text="Name" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE70D;" FontFamily="{DynamicResource IconFont}" FontSize="10" VerticalAlignment="Center" Margin="6,2,0,0"/>
+                    </StackPanel>
+                </Button>
+                <ToggleButton x:Name="ReverseBtn" DockPanel.Dock="Left" Style="{StaticResource ToggleIcon}" Content="&#xE8CB;" Click="OnReverse" VerticalAlignment="Top" ToolTip="Reverse the order"/>
+                <Button x:Name="FiltersBtn" DockPanel.Dock="Left" Click="OnFiltersButton" Margin="4,0,0,0" VerticalAlignment="Top" ToolTip="Filter the files shown: types, tags, levels, sizes, dates…">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE71C;" FontFamily="{DynamicResource IconFont}" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                        <TextBlock x:Name="FiltersText" Text="Filters" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <WrapPanel x:Name="Chips" Orientation="Horizontal" Margin="8,0,8,0" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+
         <!-- Work area -->
-        <Grid x:Name="Work" Grid.Row="2" Background="{DynamicResource Ground}">
+        <Grid x:Name="Work" Grid.Row="3" Background="{DynamicResource Ground}">
             <local:MediaGrid x:Name="View"/>
             <ScrollBar x:Name="Scroll" HorizontalAlignment="Right" Orientation="Vertical" Margin="0,2,2,2" ValueChanged="OnScrollBar"/>
 
@@ -114,7 +154,7 @@
         </Grid>
 
         <!-- Status bar: job on the left, this folder's tag keys on the right -->
-        <Border x:Name="StatusBar" Grid.Row="3" Height="36" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
+        <Border x:Name="StatusBar" Grid.Row="4" Height="36" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Log" Click="OnLogButton" Margin="8,0,0,0" Height="26"/>
                 <Button x:Name="StopBtn" DockPanel.Dock="Right" Content="Pause" Click="OnPauseThumbs" Height="26" Visibility="Collapsed" Margin="8,0,0,0"/>
@@ -131,14 +171,17 @@
         </Border>
 
         <!-- Keyboard shortcuts popup, over everything -->
-        <Grid x:Name="KeysLayer" Grid.RowSpan="4" Visibility="Collapsed" Background="#99000000" MouseDown="OnKeysScrim">
+        <!-- The viewer: over the top bar and the grid; the status bar (with the tag keys) stays -->
+        <Grid x:Name="ViewerHost" Grid.Row="1" Grid.RowSpan="3" Visibility="Collapsed" Background="{DynamicResource Stage}"/>
+
+        <Grid x:Name="KeysLayer" Grid.RowSpan="5" Visibility="Collapsed" Background="#99000000" MouseDown="OnKeysScrim">
             <Border x:Name="KeysCard" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line2}" BorderThickness="1" CornerRadius="{DynamicResource Rp}"
                     HorizontalAlignment="Center" VerticalAlignment="Center" Padding="18,14" Margin="24" MouseDown="OnKeysCardDown">
                 <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.5"/></Border.Effect>
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
-                        <TextBlock Text="Keyboard shortcuts" FontSize="15" FontWeight="Bold"/>
-                        <TextBlock Text="K or Esc closes" FontSize="12" Foreground="{DynamicResource Faint}" Margin="12,0,0,0" VerticalAlignment="Bottom"/>
+                        <TextBlock Text="Keyboard shortcuts" FontSize="{DynamicResource TitleSize}" FontWeight="Bold"/>
+                        <TextBlock Text="K or Esc closes" FontSize="{DynamicResource CaptionSize}" Foreground="{DynamicResource Faint}" Margin="12,0,0,0" VerticalAlignment="Bottom"/>
                     </StackPanel>
                     <ScrollViewer x:Name="KeysScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <WrapPanel x:Name="KeysPanel" Orientation="Vertical"/>

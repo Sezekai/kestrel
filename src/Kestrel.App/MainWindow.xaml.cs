@@ -53,7 +53,7 @@ public partial class MainWindow : Window
         _thumbs = new ThumbWorker(_db, _cache, Math.Clamp(Environment.ProcessorCount / 3, 1, 4));
         _images = new ThumbImages(_cache, Dispatcher);
         _images.Arrived += () => View.InvalidateVisual();
-        _thumbs.Made += (id, w, h, dur) => Dispatcher.BeginInvoke(() => ThumbMade(id, w, h, dur));
+        _thumbs.Made += (id, w, h, dur, taken) => Dispatcher.BeginInvoke(() => ThumbMade(id, w, h, dur, taken));
         _thumbs.Failed += (id, _) => Dispatcher.BeginInvoke(() => { if (_files.TryGetValue(id, out var f)) { f.Thumb = 2; View.InvalidateVisual(); } });
 
         View.Images = _images;
@@ -67,7 +67,10 @@ public partial class MainWindow : Window
         View.Clicked += OnTileClick;
         View.ContextRequested += OnTileContext;
         View.TileSizeChanged += s => { _settings.TileSize = s; SizeSlider.Value = s; _settings.Save(); };
+        View.Dim = f => _cut?.Contains(f.Path) == true;
         SizeSlider.Value = _settings.TileSize;
+        ApplyLevelColours();
+        SetUpPlayback();
         (_settings.Layout switch { "Rows" => LayRows, "Grid" => LayGrid, _ => LayMasonry }).IsChecked = true;
 
         AppLog.Added += line => Dispatcher.BeginInvoke(() => { if (LogDrawer.Visibility == Visibility.Visible) AppendLog(line); if (line.Level == AppLog.Level.Error) ShowLog(); });
@@ -86,8 +89,9 @@ public partial class MainWindow : Window
         _watcher?.Dispose(); _watcher = null;
         _thumbs.Clear();
         _files.Clear(); _byFolder.Clear(); _folderStats.Clear();
-        _ticked.Clear(); _placeState.Clear(); _history.Clear();
+        _ticked.Clear(); _placeState.Clear(); _history.Clear(); _queries.Clear();
         _images.Clear();
+        CloseViewer(); StopPreview();
         _root = root.TrimEnd('\\', '/');
         _pruned = false;
         if (_root.Length == 2 && _root[1] == ':') _root += "\\";
@@ -205,11 +209,11 @@ public partial class MainWindow : Window
 
     private bool _pruned;
 
-    private void ThumbMade(long id, int w, int h, double dur)
+    private void ThumbMade(long id, int w, int h, double dur, long taken)
     {
         if (!_files.TryGetValue(id, out var f)) return;
         bool shape = f.W != w || f.H != h;
-        f.W = w; f.H = h; f.Thumb = 1; if (dur > 0) f.Duration = dur;
+        f.W = w; f.H = h; f.Thumb = 1; if (dur > 0) f.Duration = dur; if (taken > 0) f.Taken = taken;
         _images.Forget(id);
         if (shape && IsShown(id)) _shapeDirty = true;
         View.InvalidateVisual();
@@ -227,18 +231,9 @@ public partial class MainWindow : Window
         bool samePlace = place == _place;
         _place = place;
         if (place.Section == "Folders") _lastFolder = place.Folder;
+        LoadTags();
         var items = new List<GridEntry>();
-        List<FileRec> files;
-        if (place.Section == "All")
-        {
-            files = _files.Values.ToList();
-            files.Sort((a, b) =>
-            {
-                int c = NaturalComparer.Instance.Compare(a.Folder, b.Folder);
-                return c != 0 ? c : NaturalComparer.Instance.Compare(a.Name, b.Name);
-            });
-        }
-        else
+        if (place.Section == "Folders")
         {
             foreach (var dir in SubfoldersOf(place.Folder))
             {
@@ -246,8 +241,8 @@ public partial class MainWindow : Window
                 try { info.Subfolders = Directory.EnumerateDirectories(dir).Count(); } catch { }
                 items.Add(new GridEntry { Folder = info });
             }
-            files = _byFolder.TryGetValue(place.Folder, out var l) ? l : new List<FileRec>();
         }
+        var files = QueryFiles();
         foreach (var f in files) items.Add(new GridEntry { File = f });
         View.AnyTicked = _ticked.Count > 0;
         View.SetItems(items, keepPosition && samePlace);
@@ -261,8 +256,11 @@ public partial class MainWindow : Window
         UpdateCrumbs();
         UpdateCount();
         UpdateTagKeys();
-        if (items.Count == 0)
-            ShowEmpty("", place.Section == "All" ? "There are no pictures or videos under the root folder yet." : "This folder has no pictures, videos or folders.");
+        UpdateQueryBar();
+        if (items.Count == 0 && Query.Filtering && PlaceFiles().Count > 0)
+            ShowEmpty("\uE71C", $"None of the {PlaceFiles().Count:N0} files here match the filters.", ("Clear filters", () => { Query.ClearFilters(); ApplyQuery(); }, true));
+        else if (items.Count == 0)
+            ShowEmpty("\uE8B7", place.Section == "All" ? "There are no pictures or videos under the root folder yet." : "This folder has no pictures, videos or folders.");
         else HideEmpty();
         BackBtn.IsEnabled = _history.CanBack; FwdBtn.IsEnabled = _history.CanForward;
         UpBtn.IsEnabled = place.Section == "Folders" && !string.Equals(place.Folder, _root, StringComparison.OrdinalIgnoreCase);
@@ -350,8 +348,8 @@ public partial class MainWindow : Window
 
     private void UpdateCount()
     {
-        int files = View.Items.Count - View.FolderCount;
-        string t = Human.Count(files, "file", "files");
+        int files = View.Items.Count - View.FolderCount, all = PlaceFiles().Count;
+        string t = files == all ? Human.Count(files, "file", "files") : $"{files:N0} of {Human.Count(all, "file", "files")}";
         if (View.FolderCount > 0) t = Human.Count(View.FolderCount, "folder", "folders") + " · " + t;
         if (_ticked.Count > 0) t += $" · {_ticked.Count:N0} ticked";
         CountText.Text = t;
@@ -377,8 +375,6 @@ public partial class MainWindow : Window
 
     // ---- tiles ----
 
-    private TileMarks MarksFor(FileRec f) => new(f.Level, Array.Empty<Color>());
-
     private void OnTileClick(int i, ModifierKeys mods)
     {
         var entry = View.Items[i];
@@ -389,6 +385,7 @@ public partial class MainWindow : Window
         View.SelectedIndex = i;
         if (!mods.HasFlag(ModifierKeys.Control) && !mods.HasFlag(ModifierKeys.Shift)) _tickAnchor = i;
         _ = f;
+        ChosenChanged();
     }
 
     private void OnActivated(int i)
@@ -398,31 +395,49 @@ public partial class MainWindow : Window
         OpenViewer(i);
     }
 
-    private void OpenViewer(int i)
-    {
-        // the viewer arrives in the next build; until then the file opens in its usual Windows program
-        var f = View.Items[i].File;
-        if (f is null) return;
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(f.Path) { UseShellExecute = true }); }
-        catch (Exception e) { Toast($"Windows couldn't open {f.Name}: {e.Message}", true); }
-    }
-
     private void OnTileContext(int i)
     {
         View.SelectedIndex = i;
         var entry = View.Items[i];
         var menu = new ContextMenu();
-        string path = entry.Folder?.Path ?? entry.File!.Path;
-        if (entry.IsFolder) Add(menu, "Open", () => OpenFolder(path));
-        else Add(menu, "Open in its Windows program", () => OpenViewer(i));
-        Add(menu, "Show in Explorer", () => ShowInExplorer(path, entry.IsFolder));
-        Add(menu, "Copy path", () => Clipboard.SetText(path));
+        if (entry.Folder is { } fo)
+        {
+            Add(menu, "Open", () => OpenFolder(fo.Path));
+            Add(menu, "Rename…", () => RenameFolder(fo));
+            Add(menu, "Show in Explorer", () => ShowInExplorer(fo.Path, true));
+            Add(menu, "Copy path", () => Clipboard.SetText(fo.Path));
+            menu.Items.Add(new Separator());
+            Add(menu, "Send to the Recycle Bin…", () => DeleteFolder(fo));
+        }
+        else
+        {
+            var f = entry.File!;
+            // right-clicking a file that isn't ticked acts on that file alone
+            if (_ticked.Count > 0 && !_ticked.Contains(f.Id)) ClearTicks();
+            int n = Targets().Count;
+            string them = n > 1 ? $" ({n:N0} files)" : "";
+            Add(menu, "Open in the viewer\tEnter", () => OpenViewer(i));
+            Add(menu, "Open in its Windows program", () => OpenExternally(f));
+            menu.Items.Add(new Separator());
+            Add(menu, "Copy" + them + "\tCtrl+C", () => CopyTargets(false));
+            Add(menu, "Cut" + them + "\tCtrl+X", () => CopyTargets(true));
+            if (_place.Section == "Folders") Add(menu, "Paste here\tCtrl+V", Paste);
+            Add(menu, "Copy to…" + them, () => CopyOrMoveTo(false));
+            Add(menu, "Move to…" + them, () => CopyOrMoveTo(true));
+            if (n == 1) Add(menu, "Rename…\tF2", RenameChosen);
+            menu.Items.Add(new Separator());
+            Add(menu, "Show in Explorer", () => ShowInExplorer(f.Path, false));
+            Add(menu, "Copy path", () => Clipboard.SetText(f.Path));
+            menu.Items.Add(new Separator());
+            Add(menu, "Send to the Recycle Bin" + them + "\tDelete", DeleteTargets);
+        }
         menu.PlacementTarget = View; menu.IsOpen = true;
     }
 
     private static void Add(ContextMenu m, string header, Action act)
     {
-        var item = new MenuItem { Header = header };
+        var parts = header.Split('\t');
+        var item = new MenuItem { Header = parts[0], InputGestureText = parts.Length > 1 ? parts[1] : "" };
         item.Click += (_, _) => act();
         m.Items.Add(item);
     }
@@ -464,20 +479,6 @@ public partial class MainWindow : Window
         if (_ticked.Count > 0) return _ticked.Select(id => _files.TryGetValue(id, out var f) ? f : null).Where(f => f is not null).Cast<FileRec>().ToList();
         int s = View.SelectedIndex;
         return s >= 0 && s < View.Items.Count && View.Items[s].File is { } one ? new List<FileRec> { one } : new List<FileRec>();
-    }
-
-    // ---- General / NSFW / Very ----
-
-    private void SetLevel(int level)
-    {
-        var t = Targets();
-        if (t.Count == 0) return;
-        // pressing the level a file already has clears it (when every target has it)
-        int? to = t.All(f => f.Level == level) ? null : level;
-        _db.SetLevel(t.Select(f => f.Id), to);
-        foreach (var f in t) f.Level = to;
-        View.InvalidateVisual();
-        UpdateTagKeys();
     }
 
     // ---- grid look ----
@@ -563,6 +564,7 @@ public partial class MainWindow : Window
         _settings.Save();
         _watcher?.Dispose();
         _thumbs.Dispose();
+        try { _vVideo?.Dispose(); _preview?.Dispose(); AudioDevice.Stop(); } catch { }
         AppLog.Info("Kestrel closed.");
     }
 

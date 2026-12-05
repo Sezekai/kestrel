@@ -31,6 +31,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, a) => AppLog.Crash(a.ExceptionObject as Exception, "running in the background");
         base.OnStartup(e);
         if (!SelfTest && !TakeInstance()) { Shutdown(); return; }
+        try { Looks.Apply(Looks.Load().Current); } catch (Exception ex) { AppLog.Warn("The look couldn't be used, so the default is: " + ex.Message); }
         var w = new MainWindow();
         MainWindow = w;
         if (SelfTest) w.ContentRendered += async (_, _) => { int code = await w.RunSelfTest(); ShutdownMode = ShutdownMode.OnExplicitShutdown; Shutdown(code); };

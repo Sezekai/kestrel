@@ -17,10 +17,12 @@ public partial class MainWindow
         ("Anywhere", new[]
         {
             ("K", "Open or close this list"),
-            ("F  or  F11", "Full screen"),
-            ("H", "Hide the bars, so only the pictures show (again or Esc brings them back)"),
+            ("F  ·  F11", "Full screen"),
+            ("H", "Hide the bars (in the viewer: its panel), so only the pictures show"),
             ("L", "Open or close the log"),
             ("S", "Settings"),
+            ("Q", "GIF and video playback"),
+            ("/", "Filter by name (Enter or Esc goes back to the grid)"),
             ("Esc", "Close or leave, innermost first; then clear the ticks"),
         }),
         ("Moving around", new[]
@@ -28,25 +30,43 @@ public partial class MainWindow
             ("Mouse back  ·  Alt+←  ·  Backspace", "Back"),
             ("Mouse forward  ·  Alt+→", "Forward"),
             ("Alt+↑", "Up one folder"),
-            ("Enter  or  double-click", "Open the chosen folder or file"),
-            ("Click a folder", "Open it"),
+            ("Enter  ·  double-click", "Open the chosen folder, or the file in the viewer"),
             ("Ctrl+Tab", "Switch between Folders and All"),
         }),
         ("The grid", new[]
         {
             ("← → ↑ ↓", "Choose the next tile"),
-            ("Home  End", "First / last"),
-            ("Page Up  Page Down", "A screen up / down"),
-            ("+  −  ·  Ctrl + mouse wheel", "Bigger or smaller tiles"),
+            ("Home  ·  End", "First / last"),
+            ("Page Up  ·  Page Down", "A screen up / down"),
+            ("+  ·  −  ·  Ctrl + wheel", "Bigger or smaller tiles"),
             ("Ctrl+click  ·  Ctrl+Space", "Tick or untick"),
-            ("Shift+click", "Tick everything from the last ticked one"),
+            ("Shift+click  ·  Shift+arrows", "Tick a run of tiles"),
             ("Ctrl+A", "Tick every file shown"),
+            ("R", "Shuffle (sort at random)"),
         }),
         ("Tags", new[]
         {
-            ("G", "General (again: clear it)"),
-            ("N", "NSFW (again: clear it)"),
-            ("V", "Very (again: clear it)"),
+            ("G  ·  N  ·  V", "General, NSFW, Very (again: clear it)"),
+            ("Your tag's key", "Put the tag on the ticked files, or the chosen one (again: take it off)"),
+            ("Ctrl+T", "This folder's tags"),
+        }),
+        ("Files", new[]
+        {
+            ("Delete", "Send to the Recycle Bin (no question; it's in the log)"),
+            ("Ctrl+C  ·  Ctrl+X", "Copy / cut (paste here or in Explorer)"),
+            ("Ctrl+V", "Paste into the folder you're in"),
+            ("F2", "Rename"),
+            ("Ctrl+Shift+C  ·  Ctrl+Shift+M", "Copy to… / Move to… a folder"),
+        }),
+        ("The viewer", new[]
+        {
+            ("← →  ·  Page Up/Down", "Previous / next"),
+            ("↑ ↓  ·  + −  ·  wheel", "Zoom (keeps the middle still); ↑ ↓ is the volume for videos"),
+            ("0  ·  1  ·  double-click", "Fit / actual size"),
+            ("Space", "Play or pause a video"),
+            ("Shift+←  ·  Shift+→", "5 seconds back / on"),
+            ("M", "Sound on or off"),
+            ("Esc  ·  Backspace  ·  mouse back", "Close the viewer"),
         }),
     };
 
@@ -103,6 +123,7 @@ public partial class MainWindow
     private void Back()
     {
         if (KeysOpen) { ToggleKeys(); return; }
+        if (ViewerOpen) { CloseViewer(); return; }
         if (SettingsHost.Visibility == Visibility.Visible) { CloseSettings(); return; }
         OnBack(null, null);
     }
@@ -111,20 +132,26 @@ public partial class MainWindow
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
-        bool typing = Keyboard.FocusedElement is TextBox { IsReadOnly: false };
-        if (typing && key != Key.Escape) return;
+
+        // typing in a box: only Esc and Enter leave it (back to the grid)
+        if (Keyboard.FocusedElement is TextBox { IsReadOnly: false } box)
+        {
+            if ((key is Key.Escape or Key.Enter) && box == SearchBox) { View.Focus(); e.Handled = true; }
+            return;
+        }
 
         if (KeysOpen)
         {
             if (key is Key.K or Key.Escape) { ToggleKeys(); e.Handled = true; }
-            else if (mods == ModifierKeys.None && key is >= Key.A and <= Key.Z) e.Handled = true;      // other letters do nothing while it's open
+            else if (mods == ModifierKeys.None) e.Handled = true;      // other keys do nothing while it's open
             return;
         }
 
-        if (key == Key.Escape)
+        bool settingsOpen = SettingsHost.Visibility == Visibility.Visible;
+        if (key == Key.Escape && !ViewerOpen)
         {
             e.Handled = true;
-            if (SettingsHost.Visibility == Visibility.Visible) CloseSettings();
+            if (settingsOpen) CloseSettings();
             else if (_panelsHidden) TogglePanels();
             else if (_fullScreen) ToggleFullScreen();
             else if (LogDrawer.Visibility == Visibility.Visible) HideLog();
@@ -132,7 +159,52 @@ public partial class MainWindow
             return;
         }
 
-        bool settingsOpen = SettingsHost.Visibility == Visibility.Visible;
+        // the same everywhere (viewer included)
+        if (mods == ModifierKeys.None)
+        {
+            switch (key)
+            {
+                case Key.K: ToggleKeys(); e.Handled = true; return;
+                case Key.F or Key.F11: ToggleFullScreen(); e.Handled = true; return;
+                case Key.L: ToggleLog(); e.Handled = true; return;
+                case Key.S: if (settingsOpen) CloseSettings(); else { if (ViewerOpen) CloseViewer(); OpenSettings(); } e.Handled = true; return;
+            }
+        }
+        if (settingsOpen) return;
+        if (Keyboard.FocusedElement is ButtonBase && key is Key.Enter or Key.Space && !ViewerOpen) return;     // a focused button works as usual
+
+        // files: grid and viewer alike
+        if (mods == ModifierKeys.None && key == Key.Delete) { DeleteTargets(); e.Handled = true; return; }
+        if (mods == ModifierKeys.None && key == Key.F2) { RenameChosen(); e.Handled = true; return; }
+        if (mods == ModifierKeys.Control)
+        {
+            switch (key)
+            {
+                case Key.C: CopyTargets(false); e.Handled = true; return;
+                case Key.X: CopyTargets(true); e.Handled = true; return;
+                case Key.V: Paste(); e.Handled = true; return;
+                case Key.T: OpenTagsAnywhere(); e.Handled = true; return;
+            }
+        }
+        if (mods == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            if (key == Key.C) { CopyOrMoveTo(false); e.Handled = true; return; }
+            if (key == Key.M) { CopyOrMoveTo(true); e.Handled = true; return; }
+        }
+
+        if (ViewerOpen)
+        {
+            if (mods == ModifierKeys.Alt && key == Key.Left) { CloseViewer(); e.Handled = true; return; }
+            if (mods == ModifierKeys.Control && key == Key.Space && ViewerFile is { } vf)
+            {
+                if (!_ticked.Remove(vf.Id)) _ticked.Add(vf.Id);
+                TicksChanged(); ViewerChanged(); e.Handled = true; return;
+            }
+            if (ViewerKey(key, mods)) { e.Handled = true; return; }
+            if (mods == ModifierKeys.None && TagKey(key)) { e.Handled = true; return; }
+            return;
+        }
+
         if (mods == ModifierKeys.Alt)
         {
             if (key == Key.Left) { Back(); e.Handled = true; }
@@ -144,8 +216,8 @@ public partial class MainWindow
         {
             switch (key)
             {
-                case Key.A when !settingsOpen: TickAll(); e.Handled = true; return;
-                case Key.Space when !settingsOpen: if (View.SelectedIndex >= 0) Tick(View.SelectedIndex); e.Handled = true; return;
+                case Key.A: TickAll(); e.Handled = true; return;
+                case Key.Space: if (View.SelectedIndex >= 0) Tick(View.SelectedIndex); e.Handled = true; return;
                 case Key.Tab: (SecAll.IsChecked == true ? SecFolders : SecAll).IsChecked = true; e.Handled = true; return;
                 case Key.OemPlus or Key.Add: Resize(1.12); e.Handled = true; return;
                 case Key.OemMinus or Key.Subtract: Resize(1 / 1.12); e.Handled = true; return;
@@ -154,20 +226,13 @@ public partial class MainWindow
         }
         if (mods != ModifierKeys.None && mods != ModifierKeys.Shift) return;
 
-        switch (key)
-        {
-            case Key.K: ToggleKeys(); e.Handled = true; return;
-            case Key.F or Key.F11: ToggleFullScreen(); e.Handled = true; return;
-            case Key.L: ToggleLog(); e.Handled = true; return;
-            case Key.S: if (settingsOpen) CloseSettings(); else OpenSettings(); e.Handled = true; return;
-            case Key.H: TogglePanels(); e.Handled = true; return;
-        }
-        if (settingsOpen) return;
-        if (Keyboard.FocusedElement is ButtonBase && key is Key.Enter or Key.Space) return;     // let a focused button work
-
         int sel = View.SelectedIndex, n = View.Items.Count;
         switch (key)
         {
+            case Key.H when mods == ModifierKeys.None: TogglePanels(); e.Handled = true; return;
+            case Key.Q when mods == ModifierKeys.None: OpenQuick(); e.Handled = true; return;
+            case Key.R when mods == ModifierKeys.None: Reshuffle(); e.Handled = true; return;
+            case Key.OemQuestion or Key.Divide when mods == ModifierKeys.None: SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return;
             case Key.Back: Back(); e.Handled = true; return;
             case Key.Left: Move(sel < 0 ? 0 : View.Neighbour(sel, -1, 0)); e.Handled = true; return;
             case Key.Right: Move(sel < 0 ? 0 : View.Neighbour(sel, 1, 0)); e.Handled = true; return;
@@ -180,10 +245,28 @@ public partial class MainWindow
             case Key.Enter: if (sel >= 0) OnActivated(sel); e.Handled = true; return;
             case Key.OemPlus or Key.Add: Resize(1.12); e.Handled = true; return;
             case Key.OemMinus or Key.Subtract: Resize(1 / 1.12); e.Handled = true; return;
-            case Key.G: SetLevel(0); e.Handled = true; return;
-            case Key.N: SetLevel(1); e.Handled = true; return;
-            case Key.V: SetLevel(2); e.Handled = true; return;
         }
+        if (mods == ModifierKeys.None && TagKey(key)) e.Handled = true;
+    }
+
+    /// <summary>G, N, V and this place's own tag keys. True when the key was one of them.</summary>
+    private bool TagKey(Key key)
+    {
+        switch (key)
+        {
+            case Key.G: SetLevelOn(ActionTargets(), 0); return true;
+            case Key.N: SetLevelOn(ActionTargets(), 1); return true;
+            case Key.V: SetLevelOn(ActionTargets(), 2); return true;
+        }
+        if (KeyText(key) is { } k && TagForKey(k) is { } tag) { ToggleTag(tag, ActionTargets()); return true; }
+        return false;
+    }
+
+    private void OpenTagsAnywhere()
+    {
+        if (ViewerOpen && _vSide is { Visibility: Visibility.Visible }) OpenTagsFrom(_vSide);
+        else if (!ViewerOpen) OpenTags();
+        else OpenTagsFrom(ViewerHost);
     }
 
     private void Move(int to)
@@ -194,6 +277,7 @@ public partial class MainWindow
         View.SelectedIndex = to;
         View.Reveal(to);
         if (shift && from >= 0) TickRange(from, to);
+        ChosenChanged();
     }
 
     private void Resize(double f)

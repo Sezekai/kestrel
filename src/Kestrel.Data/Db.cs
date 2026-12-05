@@ -18,6 +18,7 @@ public sealed class FileRec
     public double Duration;           // videos, seconds
     public string? Fid;               // the Windows file ID: survives renames
     public int? Level;                // null: none; 0 General, 1 NSFW, 2 Very
+    public long Taken;                // when a photo was taken (EXIF), unix seconds; 0 when not known
     public byte Thumb;                // 0 not made, 1 made, 2 couldn't be made
     public float Aspect => W > 0 && H > 0 ? W / (float)H : 1f;
     public double Megapixels => W * (double)H / 1_000_000;
@@ -65,6 +66,15 @@ public sealed class Db
             CREATE INDEX IF NOT EXISTS file_tags_tag ON file_tags(tag);
             CREATE TABLE IF NOT EXISTS presets(id INTEGER PRIMARY KEY, name TEXT NOT NULL, key TEXT NOT NULL, colour TEXT NOT NULL);
             """);
+        // added after v0.1: when a photo was taken (from its EXIF), unix seconds, 0 when not known
+        bool hasTaken = false;
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "PRAGMA table_info(files)";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) if (r.GetString(1) == "taken") hasTaken = true;
+        }
+        if (!hasTaken) Exec(c, "ALTER TABLE files ADD COLUMN taken INTEGER NOT NULL DEFAULT 0; UPDATE files SET thumb=0 WHERE kind=0;");
     }
 
     private SqliteConnection Open() { var c = new SqliteConnection(_cs); c.Open(); return c; }
@@ -74,14 +84,14 @@ public sealed class Db
 
     // ---- files ----
 
-    private const string FileCols = "id, path, folder, name, ext, kind, size, mtime, ctime, added, w, h, dur, fid, level, thumb";
+    private const string FileCols = "id, path, folder, name, ext, kind, size, mtime, ctime, added, w, h, dur, fid, level, thumb, taken";
 
     private static FileRec Read(SqliteDataReader r) => new()
     {
         Id = r.GetInt64(0), Path = r.GetString(1), Folder = r.GetString(2), Name = r.GetString(3), Ext = r.GetString(4),
         Kind = (MediaKind)r.GetInt32(5), Size = r.GetInt64(6), Mtime = r.GetInt64(7), Ctime = r.GetInt64(8), Added = r.GetInt64(9),
         W = r.GetInt32(10), H = r.GetInt32(11), Duration = r.GetDouble(12), Fid = r.IsDBNull(13) ? null : r.GetString(13),
-        Level = r.IsDBNull(14) ? null : r.GetInt32(14), Thumb = (byte)r.GetInt32(15),
+        Level = r.IsDBNull(14) ? null : r.GetInt32(14), Thumb = (byte)r.GetInt32(15), Taken = r.GetInt64(16),
     };
 
     /// <summary>Every file in <paramref name="root"/> and below.</summary>
@@ -162,12 +172,12 @@ public sealed class Db
         tx.Commit();
     }
 
-    public void SetThumb(long id, byte state, int w, int h, double dur)
+    public void SetThumb(long id, byte state, int w, int h, double dur, long taken = 0)
     {
         using var c = Open(); using var cmd = c.CreateCommand();
-        cmd.CommandText = "UPDATE files SET thumb=$t, w=CASE WHEN $w>0 THEN $w ELSE w END, h=CASE WHEN $h>0 THEN $h ELSE h END, dur=CASE WHEN $d>0 THEN $d ELSE dur END WHERE id=$id";
+        cmd.CommandText = "UPDATE files SET thumb=$t, w=CASE WHEN $w>0 THEN $w ELSE w END, h=CASE WHEN $h>0 THEN $h ELSE h END, dur=CASE WHEN $d>0 THEN $d ELSE dur END, taken=CASE WHEN $k>0 THEN $k ELSE taken END WHERE id=$id";
         cmd.Parameters.AddWithValue("$t", (int)state); cmd.Parameters.AddWithValue("$w", w); cmd.Parameters.AddWithValue("$h", h);
-        cmd.Parameters.AddWithValue("$d", dur); cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$d", dur); cmd.Parameters.AddWithValue("$k", taken); cmd.Parameters.AddWithValue("$id", id);
         cmd.ExecuteNonQuery();
     }
 
@@ -226,5 +236,102 @@ public sealed class Db
         using var r = cmd.ExecuteReader();
         while (r.Read()) { long f = r.GetInt64(0); if (!d.TryGetValue(f, out var l)) d[f] = l = new List<long>(2); l.Add(r.GetInt64(1)); }
         return d;
+    }
+
+    public TagRec AddTag(string scope, string name, string key, string colour)
+    {
+        using var c = Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO tags(scope, name, key, colour, ord) VALUES($s, $n, $k, $c, COALESCE((SELECT MAX(ord)+1 FROM tags WHERE scope=$s), 0)) RETURNING id, ord";
+        cmd.Parameters.AddWithValue("$s", scope); cmd.Parameters.AddWithValue("$n", name); cmd.Parameters.AddWithValue("$k", key); cmd.Parameters.AddWithValue("$c", colour);
+        using var r = cmd.ExecuteReader(); r.Read();
+        return new TagRec { Id = r.GetInt64(0), Scope = scope, Name = name, Key = key, Colour = colour, Order = r.GetInt32(1) };
+    }
+
+    public void UpdateTag(TagRec t)
+    {
+        using var c = Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE tags SET name=$n, key=$k, colour=$c, ord=$o WHERE id=$id";
+        cmd.Parameters.AddWithValue("$n", t.Name); cmd.Parameters.AddWithValue("$k", t.Key); cmd.Parameters.AddWithValue("$c", t.Colour);
+        cmd.Parameters.AddWithValue("$o", t.Order); cmd.Parameters.AddWithValue("$id", t.Id);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Removes a tag and takes it off every file.</summary>
+    public void DeleteTag(long id)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM file_tags WHERE tag=$id; DELETE FROM tags WHERE id=$id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Puts a tag on files, or takes it off.</summary>
+    public void SetTag(IEnumerable<long> files, long tag, bool on)
+    {
+        using var c = Open(); using var tx = c.BeginTransaction(); using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = on ? "INSERT OR IGNORE INTO file_tags(file, tag) VALUES($f, $t)" : "DELETE FROM file_tags WHERE file=$f AND tag=$t";
+        var pf = cmd.Parameters.Add("$f", SqliteType.Integer); cmd.Parameters.AddWithValue("$t", tag);
+        foreach (long f in files) { pf.Value = f; cmd.ExecuteNonQuery(); }
+        tx.Commit();
+    }
+
+    /// <summary>A folder was renamed or moved (everything in it went together): its tags, and those of the folders in it, follow.</summary>
+    public bool MoveScope(string from, string to)
+    {
+        using var c = Open(); using var cmd = c.CreateCommand();
+        // a folder that already has tags of its own keeps them; the arrivals then lose theirs, as for any move
+        cmd.CommandText = "SELECT COUNT(*) FROM tags WHERE scope=$to"; cmd.Parameters.AddWithValue("$to", to);
+        if ((long)cmd.ExecuteScalar()! > 0) return false;
+        cmd.Parameters.Clear();
+        cmd.CommandText = "UPDATE tags SET scope = $to || substr(scope, length($from) + 1) WHERE scope = $from OR scope LIKE $u ESCAPE '|'";
+        cmd.Parameters.AddWithValue("$from", from); cmd.Parameters.AddWithValue("$to", to);
+        cmd.Parameters.AddWithValue("$u", Like(Under(from)) + "%");
+        cmd.ExecuteNonQuery();
+        return true;
+    }
+
+    // ---- presets: tags kept to reuse in any folder ----
+
+    public List<TagRec> Presets()
+    {
+        using var c = Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT id, name, key, colour FROM presets ORDER BY name COLLATE NOCASE";
+        var list = new List<TagRec>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(new TagRec { Id = r.GetInt64(0), Scope = "preset", Name = r.GetString(1), Key = r.GetString(2), Colour = r.GetString(3) });
+        return list;
+    }
+
+    public TagRec AddPreset(string name, string key, string colour)
+    {
+        using var c = Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO presets(name, key, colour) VALUES($n, $k, $c) RETURNING id";
+        cmd.Parameters.AddWithValue("$n", name); cmd.Parameters.AddWithValue("$k", key); cmd.Parameters.AddWithValue("$c", colour);
+        return new TagRec { Id = (long)cmd.ExecuteScalar()!, Scope = "preset", Name = name, Key = key, Colour = colour };
+    }
+
+    public void UpdatePreset(TagRec p)
+    {
+        using var c = Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE presets SET name=$n, key=$k, colour=$c WHERE id=$id";
+        cmd.Parameters.AddWithValue("$n", p.Name); cmd.Parameters.AddWithValue("$k", p.Key); cmd.Parameters.AddWithValue("$c", p.Colour); cmd.Parameters.AddWithValue("$id", p.Id);
+        cmd.ExecuteNonQuery();
+    }
+
+    public void DeletePreset(long id)
+    {
+        using var c = Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM presets WHERE id=$id"; cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>The ids of the files that have a tag.</summary>
+    public int CountTagged(long tag)
+    {
+        using var c = Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM file_tags WHERE tag=$t"; cmd.Parameters.AddWithValue("$t", tag);
+        return (int)(long)cmd.ExecuteScalar()!;
     }
 }

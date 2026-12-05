@@ -23,6 +23,29 @@ public sealed class AppSettings
     public double WinHeight { get; set; } = 900;
     public bool WinMax { get; set; } = true;
 
+    // General / NSFW / Very: the pills' colours
+    public string[] LevelColours { get; set; } = { "#52d39a", "#f2b64c", "#f0616d" };
+
+    // how a place starts out the first time it's opened in a session (and when Kestrel opens)
+    public ViewQuery DefaultFolders { get; set; } = new();
+    public ViewQuery DefaultAll { get; set; } = new();
+
+    // GIFs and videos in the grid (Ginkgo's options)
+    public bool GridGifs { get; set; } = true;
+    public double GifCapSec { get; set; } = 5;
+    public int GifLimit { get; set; } = 20;
+    /// <summary>Off, Hover (a video plays where the mouse rests) or Click (the play button on a tile).</summary>
+    public string GridVideos { get; set; } = "Hover";
+    public bool PreviewSound { get; set; }
+    public int HoverDelayMs { get; set; } = 350;
+
+    // the viewer
+    public bool ViewerAutoplay { get; set; } = true;
+    public bool ViewerLoop { get; set; } = true;
+    public bool ViewerMuted { get; set; }
+    public int Volume { get; set; } = 80;
+    public bool ViewerPanel { get; set; } = true;
+
     /// <summary>Unclean exits in a row (safe mode after two).</summary>
     public int UncleanExits { get; set; }
 

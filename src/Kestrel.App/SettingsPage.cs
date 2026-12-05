@@ -40,11 +40,74 @@ public partial class MainWindow
         grid.Children.Add(SliderRow("Space between tiles", 0, 24, _settings.Gap, v => $"{v:0} px", v => { _settings.Gap = v; View.Gap = v; _settings.Save(); }));
         grid.Children.Add(SliderRow("Folder tile width", 110, 320, _settings.FolderSize, v => $"{v:0} px", v => { _settings.FolderSize = v; View.FolderTile = v; _settings.Save(); }));
 
+        // look and playback live in their own places
+        var lookRow = new WrapPanel();
+        var lookBtn = Ui.Btn("Look: colours, font and shape…", () => { CloseSettings(); OpenLook(); }); lookBtn.Margin = new Thickness(0, 0, 8, 0);
+        lookRow.Children.Add(lookBtn);
+        lookRow.Children.Add(Ui.Btn("GIF and video playback… (Q)", () => { CloseSettings(); OpenQuick(); }));
+        Section(stack, "Look and playback", "").Children.Add(lookRow);
+
+        // default sort and filters
+        var defs = Section(stack, "Default sort and filters", "How a place starts the first time it's opened in a session, and every place when Kestrel opens. Set them with \"Make default\" in the Sort and Filters pop-outs.");
+        foreach (var (label, getQ, setQ) in new (string, Func<ViewQuery>, Action<ViewQuery>)[]
+        {
+            ("Folders", () => _settings.DefaultFolders, q => _settings.DefaultFolders = q),
+            ("All", () => _settings.DefaultAll, q => _settings.DefaultAll = q),
+        })
+        {
+            var q = getQ();
+            var drow = new DockPanel { Margin = new Thickness(0, 2, 0, 4) };
+            var reset2 = Ui.Btn("Reset", () => { setQ(new ViewQuery()); _settings.Save(); OpenSettings(); }, "Ghost", "Name, A to Z, no filters");
+            DockPanel.SetDock(reset2, Dock.Right); drow.Children.Add(reset2);
+            drow.Children.Add(new TextBlock { Text = label, Width = 80, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            var chips = q.Chips(_ => "");
+            string sort = (ViewQuery.Sorts.FirstOrDefault(x => x.key == q.Sort).label ?? q.Sort) + (q.Reverse ? ", reversed" : "");
+            drow.Children.Add(new TextBlock { Text = $"Sorted by {sort}" + (chips.Count == 0 ? "; no filters" : "; " + string.Join("; ", chips.Select(c => c.Label))), Foreground = (Brush)FindResource("Sec"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+            defs.Children.Add(drow);
+        }
+
+        // tag presets
+        var pres = Section(stack, "Tag presets", "Tags kept to add to any folder (Tags → Add from presets). ☆ on a folder's tag saves it here.");
+        var presets = _db.Presets();
+        if (presets.Count == 0) pres.Children.Add(Ui.Note("None yet."));
+        foreach (var pr in presets)
+        {
+            var preset = pr;
+            var drow = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            var sw = Ui.Swatch(pr.Colour, h => { preset.Colour = h; _db.UpdatePreset(preset); });
+            sw.Margin = new Thickness(0, 0, 8, 0);
+            drow.Children.Add(sw);
+            var key = new TextBox { Text = pr.Key, Width = 40, MaxLength = 1, CharacterCasing = CharacterCasing.Upper, FontFamily = Ui.Mono, HorizontalContentAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), ToolTip = "Its key" };
+            key.LostFocus += (_, _) =>
+            {
+                string k = key.Text.Trim().ToUpperInvariant();
+                if (k.Length != 1 || !char.IsLetterOrDigit(k[0]) || KeyTaken(k)) { key.Text = preset.Key; Toast($"A preset's key is one letter or number that isn't one of Kestrel's own ({string.Join(" ", ReservedKeys)} G N V).", true); return; }
+                preset.Key = k; _db.UpdatePreset(preset);
+            };
+            drow.Children.Add(key);
+            var del = Ui.IconBtn("\uE74D", () => { _db.DeletePreset(preset.Id); OpenSettings(); }, "Delete this preset (folders that have the tag keep it)", "Danger");
+            DockPanel.SetDock(del, Dock.Right); drow.Children.Add(del);
+            var name = new TextBox { Text = pr.Name, ToolTip = "Its name" };
+            name.LostFocus += (_, _) => { string n = name.Text.Trim(); if (n.Length > 0 && n != preset.Name) { preset.Name = n; _db.UpdatePreset(preset); } else name.Text = preset.Name; };
+            drow.Children.Add(name);
+            pres.Children.Add(drow);
+        }
+        var addPreset = Ui.Btn("New preset…", () =>
+        {
+            string? n = Ui.Ask(this, "New tag preset", "Its name. Then set its key and colour in the list.", "", "Add", x => x.Length == 0 ? "Give it a name." : null);
+            if (n is null) return;
+            string k = "ABCDEJOPTUWXYZ23456789".Select(c => c.ToString()).FirstOrDefault(c => !_db.Presets().Any(p => p.Key == c)) ?? "A";
+            _db.AddPreset(n, k, Looks.Category[_db.Presets().Count % Looks.Category.Length]);
+            OpenSettings();
+        });
+        addPreset.HorizontalAlignment = HorizontalAlignment.Left; addPreset.Margin = new Thickness(0, 6, 0, 0);
+        pres.Children.Add(addPreset);
+
         // storage
         var storage = Section(stack, "Storage", "Every place Kestrel keeps anything, with its size.");
         storage.Children.Add(StorageRow("Settings, database and logs", AppPaths.Data, canMove: false, canClear: false));
         storage.Children.Add(StorageRow("Thumbnail cache", _cache.Dir, canMove: true, canClear: true));
-        storage.Children.Add(Note("The file operations log (every delete, copy, move and rename) is file-operations.log in the first folder."));
+        storage.Children.Add(Note("The file operations log (every delete, copy, move and rename) is file-operations.log in the first folder; the look is appearance.json, and added fonts are in fonts."));
 
         // reset
         var reset = Section(stack, "Reset", "Each part asks first and says what is cleared. Your pictures and videos are never touched.");

@@ -63,6 +63,7 @@ public static class Scanner
         var gone = known.Values.Where(f => !seen.Contains(f.Path)).ToList();
         var renamed = new List<(long, string, string, string)>();
         var movedAway = new List<long>();
+        var movedFrom = new List<(long id, string from, string to)>();
         if (ids is not null)
         {
             foreach (var f in added) f.Fid = ids.GetFileId(f.Path, false);
@@ -74,17 +75,38 @@ public static class Scanner
                 {
                     if (f.Fid is null || !goneById.Remove(f.Fid, out var old)) continue;
                     renamed.Add((old.Id, f.Path, f.Folder, f.Name));
-                    if (!string.Equals(old.Folder, f.Folder, StringComparison.OrdinalIgnoreCase)) movedAway.Add(old.Id);
+                    if (!string.Equals(old.Folder, f.Folder, StringComparison.OrdinalIgnoreCase)) { movedAway.Add(old.Id); movedFrom.Add((old.Id, old.Folder, f.Folder)); }
                     added.Remove(f); gone.Remove(old);
                 }
             }
         }
 
         db.Apply(added, changed, renamed, gone.Select(g => g.Id));
-        if (movedAway.Count > 0) db.DropTags(movedAway);
+        // A folder renamed or moved (it's gone, and everything in it arrived in one new folder) keeps its tags: they follow it.
+        // Files moved one by one into another folder lose the old folder's tags.
+        if (movedAway.Count > 0)
+        {
+            var byMove = movedFrom.GroupBy(m => (m.from, m.to), m => m.id, new PairComparer()).ToList();
+            var keep = new HashSet<long>();
+            foreach (var g in byMove)
+            {
+                var (from, to) = g.Key;
+                if (Directory.Exists(from)) continue;
+                if (!db.MoveScope(from, to)) continue;
+                foreach (var id in g) keep.Add(id);
+            }
+            var drop = movedAway.Where(id => !keep.Contains(id)).ToList();
+            if (drop.Count > 0) db.DropTags(drop);
+        }
         result.Added = added.Count; result.Changed = changed.Count; result.Renamed = renamed.Count; result.Removed = gone.Count;
         result.RemovedIds = gone.Select(g => g.Id).ToList();
         result.ChangedIds = changed.Select(c => c.Id).ToList();
         return result;
     }
+}
+
+internal sealed class PairComparer : IEqualityComparer<(string, string)>
+{
+    public bool Equals((string, string) a, (string, string) b) => string.Equals(a.Item1, b.Item1, StringComparison.OrdinalIgnoreCase) && string.Equals(a.Item2, b.Item2, StringComparison.OrdinalIgnoreCase);
+    public int GetHashCode((string, string) p) => HashCode.Combine(p.Item1.ToUpperInvariant(), p.Item2.ToUpperInvariant());
 }
