@@ -1,0 +1,109 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Version (from the .csproj)
+        id: ver
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content src/Kestrel.App/Kestrel.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if (-not $v) { Write-Host "::error::no <Version> in Kestrel.App.csproj"; exit 1 }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "::notice::Kestrel v$v"
+
+      - name: Build
+        run: dotnet build Kestrel.sln -c Release
+
+      - name: Tests
+        run: dotnet run --project tests/Kestrel.Tests -c Release
+
+      - name: Get ffmpeg and ffprobe (video thumbnails and lengths)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $rel = Invoke-RestMethod https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $asset = $rel.assets | Where-Object { $_.name -match 'win64-lgpl-shared' -and $_.name -match 'master' -and $_.name -like '*.zip' } | Select-Object -First 1
+          if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -match 'win64-lgpl-shared' -and $_.name -like '*.zip' } | Select-Object -First 1 }
+          if (-not $asset) { Write-Host "::error::no ffmpeg build found"; exit 1 }
+          for ($try = 1; $try -le 6; $try++) {
+            try { Invoke-WebRequest -Uri $asset.browser_download_url -OutFile ffmpeg.zip; break }
+            catch { if ($try -eq 6) { throw }; Start-Sleep -Seconds (20 * $try) }
+          }
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-x
+          $bin = Get-ChildItem ffmpeg-x -Recurse -Directory -Filter bin | Select-Object -First 1
+          $lic = Get-ChildItem ffmpeg-x -Recurse -File -Filter LICENSE.txt | Select-Object -First 1
+          New-Item -ItemType Directory -Force tools | Out-Null
+          Copy-Item -Path (Join-Path $bin.FullName '*') -Destination tools
+          if ($lic) { Copy-Item $lic.FullName tools/FFMPEG-LICENSE.txt }
+          Write-Host "::notice::ffmpeg from $($asset.name)"
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/Kestrel.App -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o publish/Kestrel/App
+          New-Item -ItemType Directory -Force publish/Kestrel/App/tools | Out-Null
+          Copy-Item tools\ffmpeg.exe, tools\ffprobe.exe, tools\*.dll, tools\*.txt publish/Kestrel/App/tools/ -ErrorAction SilentlyContinue
+          Copy-Item README-WINDOWS.txt "publish/Kestrel/READ ME FIRST.txt"
+
+      - name: Self-test of the packaged app (opens every screen on a small test folder, saves pictures, closes)
+        shell: pwsh
+        run: |
+          $lib = Join-Path $env:RUNNER_TEMP 'Sort'; $data = Join-Path $env:RUNNER_TEMP 'kestrel-data'; $shots = Join-Path $env:RUNNER_TEMP 'shots'
+          New-Item -ItemType Directory -Force "$lib\Twitter\NSFW", "$lib\Pixiv", "$lib\Empty folder", $data, $shots | Out-Null
+          $png = 'src/Kestrel.App/Assets/kestrel.png'
+          1..6 | ForEach-Object { Copy-Item $png "$lib\Twitter\pic $_.png" }
+          1..3 | ForEach-Object { Copy-Item $png "$lib\Pixiv\art $_.png"; Copy-Item $png "$lib\Twitter\NSFW\n $_.png" }
+          Copy-Item $png "$lib\loose.png"
+          & tools\ffmpeg.exe -v error -f lavfi -i testsrc=duration=3:size=640x360:rate=25 -pix_fmt yuv420p "$lib\Twitter\clip.mp4"
+          @{ RootFolder = $lib } | ConvertTo-Json | Set-Content (Join-Path $data 'settings.json')
+          $env:KESTREL_DATA = $data; $env:KESTREL_ROOT = Join-Path $env:RUNNER_TEMP 'kestrel-root'; $env:KESTREL_SHOTS = $shots
+          $p = Start-Process publish/Kestrel/App/Kestrel.exe -ArgumentList '--selftest' -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host "::error::Kestrel didn't finish its self-test in 4 minutes"; $code = 9 } else { $code = $p.ExitCode }
+          Get-ChildItem (Join-Path $data 'logs') -Filter *.* -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "---- $($_.Name)"; Get-Content $_.FullName }
+          if ($code -ne 0) { Write-Host "::error::the self-test failed (code $code)"; exit 1 }
+          Write-Host "::notice::self-test passed"
+
+      - name: Self-test pictures (a separate pre-release, replaced each build)
+        if: always() && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $shots = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'shots') -Filter *.png -ErrorAction SilentlyContinue
+          if (-not $shots) { exit 0 }
+          gh release delete selftest --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+          gh release create selftest $shots.FullName --prerelease --target $env:GITHUB_SHA --title "Self-test pictures" --notes "Screens from the self-test of $env:GITHUB_SHA. Not a download."
+
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"; $tag = "v$v"
+          $zip = "Kestrel-$tag-win-x64.zip"
+          Compress-Archive -Path publish/Kestrel -DestinationPath $zip -Force
+          $notes = if (Test-Path "notes/$tag.md") { Get-Content "notes/$tag.md" -Raw } else { "Kestrel $tag" }
+          Set-Content release-notes.md $notes
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $global:LASTEXITCODE = 0
+            gh release upload $tag $zip --clobber
+            gh release edit $tag --notes-file release-notes.md
+          } else {
+            $global:LASTEXITCODE = 0
+            gh release create $tag $zip --target $env:GITHUB_SHA --title "Kestrel $tag" --notes-file release-notes.md --latest
+          }

@@ -1,0 +1,150 @@
+<Window x:Class="Kestrel.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:local="clr-namespace:Kestrel.App"
+        Title="Kestrel" Icon="Assets/kestrel.ico" Width="1440" Height="900" MinWidth="1100" MinHeight="680"
+        Background="{DynamicResource Ground}" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        FontFamily="{DynamicResource AppFont}" FontSize="13" TextElement.Foreground="{DynamicResource Text}"
+        PreviewKeyDown="OnKey" PreviewMouseDown="OnMouseButtons" StateChanged="OnStateChanged" Closing="OnClosing">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome x:Name="Chrome" CaptionHeight="32" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False" CornerRadius="0"/>
+    </shell:WindowChrome.WindowChrome>
+    <Grid x:Name="Frame">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Title bar: name · screen, status pills, window buttons -->
+        <Grid x:Name="TitleBar" Grid.Row="0" Height="32" Background="{DynamicResource Ground}">
+            <Border VerticalAlignment="Bottom" Height="1" Background="{DynamicResource Line}"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,1">
+                <Image Source="Assets/kestrel.png" Width="16" Height="16" Margin="0,0,8,0"/>
+                <TextBlock Text="Kestrel" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="  ·  " FontSize="12" Foreground="{DynamicResource Faint}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ScreenText" Text="Folders" FontSize="12" Foreground="{DynamicResource Faint}" VerticalAlignment="Center"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Border x:Name="JobPill" Visibility="Collapsed" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                        CornerRadius="12" Height="22" Padding="10,0" Margin="0,0,10,1" VerticalAlignment="Center" Cursor="Hand"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True" MouseLeftButtonUp="OnPillClick">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="6" Height="6" Fill="{DynamicResource Accent}" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="PillText" FontSize="12" VerticalAlignment="Center"/>
+                        <ProgressBar x:Name="PillBar" Width="46" Height="4" Margin="8,0,6,0" Maximum="1" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="PillPct" FontSize="12" Foreground="{DynamicResource Sec}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                    </StackPanel>
+                </Border>
+                <Button Style="{StaticResource Caption}" Content="&#xE921;" Click="OnMinimize" ToolTip="Minimise" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                <Button x:Name="MaxBtn" Style="{StaticResource Caption}" Content="&#xE922;" Click="OnMaximize" ToolTip="Maximise" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                <Button Style="{StaticResource CaptionClose}" Content="&#xE8BB;" Click="OnCloseClick" ToolTip="Close" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Top bar: section, where you are, and how the grid looks -->
+        <Border x:Name="TopBar" Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,8">
+            <DockPanel LastChildFill="True">
+                <Border Style="{StaticResource Track}" DockPanel.Dock="Left" Margin="0,0,10,0">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="SecFolders" Style="{StaticResource Seg}" Content="Folders" IsChecked="True" Checked="OnSection" ToolTip="Browse the folders"/>
+                        <RadioButton x:Name="SecAll" Style="{StaticResource Seg}" Content="All" Checked="OnSection" ToolTip="Every file under the root folder, in one place"/>
+                    </StackPanel>
+                </Border>
+                <Button x:Name="BackBtn" DockPanel.Dock="Left" Style="{StaticResource Icon}" Content="&#xE72B;" Click="OnBack" ToolTip="Back (mouse back, Alt+Left or Backspace)"/>
+                <Button x:Name="FwdBtn" DockPanel.Dock="Left" Style="{StaticResource Icon}" Content="&#xE72A;" Click="OnForward" ToolTip="Forward (mouse forward or Alt+Right)"/>
+                <Button x:Name="UpBtn" DockPanel.Dock="Left" Style="{StaticResource Icon}" Content="&#xE74A;" Click="OnUp" ToolTip="Up one folder (Alt+Up)" Margin="0,0,8,0"/>
+
+                <!-- right-hand side -->
+                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE713;" Click="OnSettings" ToolTip="Settings (S)"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE9F9;" Click="OnLogButton" ToolTip="Log (L)"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE765;" Click="OnKeysButton" ToolTip="Keyboard shortcuts (K)" Margin="8,0,0,0"/>
+                <Slider x:Name="SizeSlider" DockPanel.Dock="Right" Width="120" Minimum="80" Maximum="900" VerticalAlignment="Center" Margin="10,0,0,0"
+                        ValueChanged="OnSizeSlider" ToolTip="Tile size (+ and −, or Ctrl + mouse wheel)" IsTabStop="False"/>
+                <Border Style="{StaticResource Track}" DockPanel.Dock="Right">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="LayMasonry" Style="{StaticResource Seg}" Content="Masonry" Checked="OnLayout" ToolTip="Columns of pictures in their own shapes"/>
+                        <RadioButton x:Name="LayRows" Style="{StaticResource Seg}" Content="Rows" Checked="OnLayout" ToolTip="Rows of equal height"/>
+                        <RadioButton x:Name="LayGrid" Style="{StaticResource Seg}" Content="Grid" Checked="OnLayout" ToolTip="Equal square cells"/>
+                    </StackPanel>
+                </Border>
+                <Button x:Name="RootBtn" DockPanel.Dock="Right" Content="Change root…" Click="OnChangeRoot" Margin="0,0,10,0" ToolTip="Choose the folder Kestrel works in"/>
+
+                <!-- where you are: the root, then each folder down to this one -->
+                <StackPanel x:Name="Crumbs" Orientation="Horizontal" VerticalAlignment="Center" ClipToBounds="True"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Work area -->
+        <Grid x:Name="Work" Grid.Row="2" Background="{DynamicResource Ground}">
+            <local:MediaGrid x:Name="View"/>
+            <ScrollBar x:Name="Scroll" HorizontalAlignment="Right" Orientation="Vertical" Margin="0,2,2,2" ValueChanged="OnScrollBar"/>
+
+            <!-- empty states and the missing-folder banner -->
+            <StackPanel x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                <TextBlock x:Name="EmptyIcon" FontFamily="{DynamicResource IconFont}" FontSize="28" Foreground="{DynamicResource Faint}" HorizontalAlignment="Center" Text="&#xE8B7;"/>
+                <TextBlock x:Name="EmptyText" Margin="0,10,0,12" Foreground="{DynamicResource Sec}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460"/>
+                <StackPanel x:Name="EmptyButtons" Orientation="Horizontal" HorizontalAlignment="Center"/>
+            </StackPanel>
+
+            <!-- Settings, over the work area -->
+            <Border x:Name="SettingsHost" Visibility="Collapsed" Background="{DynamicResource Ground}"/>
+
+            <!-- Log drawer -->
+            <Border x:Name="LogDrawer" VerticalAlignment="Bottom" Height="220" Visibility="Collapsed" Background="{DynamicResource Panel}"
+                    BorderBrush="{DynamicResource Line2}" BorderThickness="0,1,0,0">
+                <DockPanel Margin="12,8,12,10">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Close" Click="OnLogButton"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Clear" Click="OnLogClear"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Copy" Click="OnLogCopy"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="File operations log" Click="OnOpsLog" ToolTip="Open file-operations.log: every delete, copy, move and rename"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Open logs folder" Click="OnLogsFolder"/>
+                        <TextBlock Text="Log" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBox x:Name="LogBox" IsReadOnly="True" Height="Auto" VerticalContentAlignment="Top" FontFamily="{DynamicResource MonoFont}" FontSize="12"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" TextWrapping="Wrap" Padding="6,4"/>
+                </DockPanel>
+            </Border>
+
+            <!-- Toasts -->
+            <StackPanel x:Name="Toasts" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,16" IsHitTestVisible="False"/>
+        </Grid>
+
+        <!-- Status bar: job on the left, this folder's tag keys on the right -->
+        <Border x:Name="StatusBar" Grid.Row="3" Height="36" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Log" Click="OnLogButton" Margin="8,0,0,0" Height="26"/>
+                <Button x:Name="StopBtn" DockPanel.Dock="Right" Content="Pause" Click="OnPauseThumbs" Height="26" Visibility="Collapsed" Margin="8,0,0,0"/>
+                <StackPanel x:Name="TagKeys" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"/>
+                <TextBlock x:Name="CountText" DockPanel.Dock="Right" Foreground="{DynamicResource Sec}" VerticalAlignment="Center" Margin="12,0,16,0" Typography.NumeralAlignment="Tabular"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="JobName" FontWeight="SemiBold" Text="Ready" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="JobDetail" Foreground="{DynamicResource Sec}" Text="Nothing running" Margin="10,0,0,0" MaxWidth="360" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <ProgressBar x:Name="JobBar" Width="160" Maximum="1" Margin="14,0,8,0" Visibility="Collapsed" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="JobPct" Foreground="{DynamicResource Text}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                    <TextBlock x:Name="JobTimes" Foreground="{DynamicResource Sec}" Margin="10,0,0,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Keyboard shortcuts popup, over everything -->
+        <Grid x:Name="KeysLayer" Grid.RowSpan="4" Visibility="Collapsed" Background="#99000000" MouseDown="OnKeysScrim">
+            <Border x:Name="KeysCard" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line2}" BorderThickness="1" CornerRadius="{DynamicResource Rp}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Padding="18,14" Margin="24" MouseDown="OnKeysCardDown">
+                <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.5"/></Border.Effect>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBlock Text="Keyboard shortcuts" FontSize="15" FontWeight="Bold"/>
+                        <TextBlock Text="K or Esc closes" FontSize="12" Foreground="{DynamicResource Faint}" Margin="12,0,0,0" VerticalAlignment="Bottom"/>
+                    </StackPanel>
+                    <ScrollViewer x:Name="KeysScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <WrapPanel x:Name="KeysPanel" Orientation="Vertical"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

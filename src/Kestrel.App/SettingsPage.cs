@@ -1,0 +1,205 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Kestrel.Core;
+using Kestrel.Data;
+
+namespace Kestrel.App;
+
+/// <summary>Settings: grouped sections, each with a one-line explanation. Changes apply straight away; there's no Save.</summary>
+public partial class MainWindow
+{
+    private JobProgress? _moveJob;
+
+    private void OnSettings(object s, RoutedEventArgs e) { if (SettingsHost.Visibility == Visibility.Visible) CloseSettings(); else OpenSettings(); }
+
+    private void CloseSettings() { SettingsHost.Visibility = Visibility.Collapsed; SettingsHost.Child = null; ScreenText.Text = _place.Section == "All" ? "All" : "Folders"; View.Focus(); }
+
+    private void OpenSettings()
+    {
+        var stack = new StackPanel { Margin = new Thickness(24, 18, 24, 24), MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left };
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+        var close = new Button { Content = "Close", Style = (Style)FindResource("Ghost") };
+        close.Click += (_, _) => CloseSettings();
+        DockPanel.SetDock(close, Dock.Right); head.Children.Add(close);
+        head.Children.Add(new TextBlock { Text = "Settings", FontSize = 15, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+        stack.Children.Add(head);
+
+        // the folder Kestrel works in
+        var folder = Section(stack, "Folder", "The folder Kestrel works in. Its folders are browsed in Folders; All shows every file under it.");
+        var rootRow = new DockPanel();
+        var change = new Button { Content = "Change…", Margin = new Thickness(8, 0, 0, 0) };
+        change.Click += (_, _) => { CloseSettings(); OnChangeRoot(this, new RoutedEventArgs()); };
+        DockPanel.SetDock(change, Dock.Right); rootRow.Children.Add(change);
+        rootRow.Children.Add(Mono(_root));
+        folder.Children.Add(rootRow);
+
+        // the grid
+        var grid = Section(stack, "Grid", "How the tiles look. The layout and tile size are also in the top bar.");
+        grid.Children.Add(SliderRow("Space between tiles", 0, 24, _settings.Gap, v => $"{v:0} px", v => { _settings.Gap = v; View.Gap = v; _settings.Save(); }));
+        grid.Children.Add(SliderRow("Folder tile width", 110, 320, _settings.FolderSize, v => $"{v:0} px", v => { _settings.FolderSize = v; View.FolderTile = v; _settings.Save(); }));
+
+        // storage
+        var storage = Section(stack, "Storage", "Every place Kestrel keeps anything, with its size.");
+        storage.Children.Add(StorageRow("Settings, database and logs", AppPaths.Data, canMove: false, canClear: false));
+        storage.Children.Add(StorageRow("Thumbnail cache", _cache.Dir, canMove: true, canClear: true));
+        storage.Children.Add(Note("The file operations log (every delete, copy, move and rename) is file-operations.log in the first folder."));
+
+        // reset
+        var reset = Section(stack, "Reset", "Each part asks first and says what is cleared. Your pictures and videos are never touched.");
+        var row = new WrapPanel();
+        row.Children.Add(DangerButton("Settings to defaults", "Settings go back to their defaults: the root folder, the grid's look and the window. Tags and thumbnails stay.", () =>
+        {
+            var fresh = new AppSettings(); fresh.Save();
+            Toast("Settings are back to their defaults. They apply the next time Kestrel starts.");
+        }));
+        row.Children.Add(DangerButton("Forget files, levels and tags", "Kestrel forgets every file it knows, their General/NSFW/Very levels, every folder's tags and which files have them. The files stay on disk; tag presets stay. Thumbnails are made again.", () =>
+        {
+            _thumbs.Clear(); _db.ForgetLibrary(); _images.Clear();
+            try { if (Directory.Exists(_cache.Dir)) Directory.Delete(_cache.Dir, true); } catch { }
+            CloseSettings(); OpenRoot(_root);
+        }));
+        row.Children.Add(DangerButton("Clear thumbnails", "Every thumbnail is deleted and made again in the background.", () => ClearCache()));
+        reset.Children.Add(row);
+
+        var about = Section(stack, "About", "");
+        about.Children.Add(new TextBlock { Text = $"Kestrel {App.Version}", Foreground = (Brush)FindResource("Sec") });
+
+        SettingsHost.Child = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        SettingsHost.Visibility = Visibility.Visible;
+        ScreenText.Text = "Settings";
+    }
+
+    private void ClearCache()
+    {
+        _thumbs.Clear(); _images.Clear();
+        long freed = DirSize(_cache.Dir);
+        try { if (Directory.Exists(_cache.Dir)) Directory.Delete(_cache.Dir, true); } catch (Exception e) { AppLog.Warn("Some thumbnails couldn't be deleted: " + e.Message); }
+        foreach (var f in _files.Values) f.Thumb = 0;
+        _thumbs.Add(_files.Values);
+        Toast($"Thumbnails cleared ({Human.Size(freed)}). They're being made again.");
+        if (SettingsHost.Visibility == Visibility.Visible) OpenSettings();
+    }
+
+    private StackPanel Section(StackPanel parent, string title, string note)
+    {
+        var card = new Border { Background = (Brush)FindResource("Panel"), BorderBrush = (Brush)FindResource("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 12, 14, 14), Margin = new Thickness(0, 0, 0, 10) };
+        var s = new StackPanel();
+        s.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, FontSize = 13 });
+        if (note.Length > 0) s.Children.Add(new TextBlock { Text = note, Foreground = (Brush)FindResource("Sec"), FontSize = 12, Margin = new Thickness(0, 2, 0, 10), TextWrapping = TextWrapping.Wrap });
+        card.Child = s; parent.Children.Add(card);
+        return s;
+    }
+
+    private TextBlock Note(string t) => new() { Text = t, Foreground = (Brush)FindResource("Faint"), FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
+    private TextBlock Mono(string t) => new() { Text = t, FontFamily = (FontFamily)FindResource("MonoFont"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+
+    private FrameworkElement SliderRow(string label, double min, double max, double value, Func<double, string> show, Action<double> set)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 2, 0, 4) };
+        row.Children.Add(new TextBlock { Text = label, Width = 160, VerticalAlignment = VerticalAlignment.Center });
+        var shown = new TextBlock { Text = show(value), Width = 60, Foreground = (Brush)FindResource("Sec"), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(shown, Dock.Right);
+        row.Children.Add(shown);
+        var sl = new Slider { Minimum = min, Maximum = max, Value = value, Width = 260, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        sl.ValueChanged += (_, e) => { shown.Text = show(e.NewValue); set(e.NewValue); };
+        row.Children.Add(sl);
+        return row;
+    }
+
+    private FrameworkElement StorageRow(string what, string path, bool canMove, bool canClear)
+    {
+        var box = new StackPanel { Margin = new Thickness(0, 4, 0, 8) };
+        var top = new DockPanel();
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        var open = new Button { Content = "Open folder", Margin = new Thickness(6, 0, 0, 0) };
+        open.Click += (_, _) => { Directory.CreateDirectory(path); OpenPath(path); };
+        buttons.Children.Add(open);
+        if (canMove)
+        {
+            var move = new Button { Content = "Move…", Margin = new Thickness(6, 0, 0, 0) };
+            move.Click += (_, _) => MoveCache();
+            buttons.Children.Add(move);
+        }
+        if (canClear)
+        {
+            var clear = new Button { Content = "Clear", Style = (Style)FindResource("DangerGhost"), Margin = new Thickness(6, 0, 0, 0) };
+            clear.Click += (_, _) =>
+            {
+                if (Confirm("Clear the thumbnail cache?", $"Every thumbnail is deleted ({Human.Size(DirSize(path))} comes back) and made again in the background.", "Clear thumbnails")) ClearCache();
+            };
+            buttons.Children.Add(clear);
+        }
+        DockPanel.SetDock(buttons, Dock.Right);
+        top.Children.Add(buttons);
+        var size = new TextBlock { Text = "Working out…", Foreground = (Brush)FindResource("Sec"), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var name = new StackPanel { Orientation = Orientation.Horizontal };
+        name.Children.Add(new TextBlock { Text = what, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        name.Children.Add(size);
+        top.Children.Add(name);
+        box.Children.Add(top);
+        box.Children.Add(Mono(path));
+        Task.Run(() => DirSize(path)).ContinueWith(t => size.Text = Human.Size(t.Result), TaskScheduler.FromCurrentSynchronizationContext());
+        return box;
+    }
+
+    private static long DirSize(string path)
+    {
+        try { return Directory.Exists(path) ? new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => { try { return f.Length; } catch { return 0L; } }) : 0; }
+        catch { return 0; }
+    }
+
+    private Button DangerButton(string label, string explain, Action act)
+    {
+        var b = new Button { Content = label, Style = (Style)FindResource("DangerGhost"), Margin = new Thickness(0, 0, 8, 6) };
+        b.Click += (_, _) => { if (Confirm(label + "?", explain, label)) act(); };
+        return b;
+    }
+
+    /// <summary>An in-app dialog: a title, a sentence, and the action on the right. Enter confirms; Esc cancels.</summary>
+    private bool Confirm(string title, string text, string action, bool danger = true) => Dialog.Ask(this, title, text, action, danger);
+
+    // ---- moving the thumbnail cache ----
+
+    private void MoveCache()
+    {
+        if (_moveJob is { Finished: false }) { Toast("The cache is already being moved."); return; }
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Choose where the thumbnail cache goes" };
+        if (dlg.ShowDialog(this) != true) return;
+        string fromRoot = _settings.CacheDir, toRoot = dlg.FolderName;
+        if (string.Equals(Path.GetFullPath(fromRoot).TrimEnd('\\'), Path.GetFullPath(toRoot).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+        string from = _cache.Dir, to = Path.Combine(toRoot, "thumbs");
+        var files = Directory.Exists(from) ? Directory.GetFiles(from, "*", SearchOption.AllDirectories) : Array.Empty<string>();
+        var job = _moveJob = new JobProgress("Moving the thumbnail cache", files.Length);
+        _scanJob = job;
+        _thumbs.Paused = true;
+        Task.Run(() =>
+        {
+            long bytes = 0;
+            foreach (var f in files)
+            {
+                string dst = Path.Combine(to, Path.GetRelativePath(from, f));
+                Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                File.Copy(f, dst, true);
+                bytes += new FileInfo(f).Length;
+                job.Current = Human.Size(bytes) + " copied";
+                job.Step();
+            }
+            // check the copy: count and sizes
+            var copied = Directory.Exists(to) ? Directory.GetFiles(to, "*", SearchOption.AllDirectories) : Array.Empty<string>();
+            if (copied.Length < files.Length) throw new IOException($"Only {copied.Length:N0} of {files.Length:N0} thumbnails arrived");
+            return bytes;
+        }).ContinueWith(t =>
+        {
+            job.Finish(); _scanJob = null; _thumbs.Paused = false;
+            if (t.Exception is { } ex) { AppLog.Error("Moving the thumbnail cache failed, so it stays where it was: " + ex.InnerException?.Message); return; }
+            _settings.CacheFolder = toRoot; _settings.Save();
+            _cache.MoveTo(toRoot);
+            try { Directory.Delete(from, true); } catch (Exception e) { AppLog.Warn("The old thumbnail cache couldn't all be deleted: " + e.Message); }
+            Toast($"The thumbnail cache is now in {toRoot} ({Human.Size(t.Result)}).");
+            AppLog.Info($"Thumbnail cache moved from {fromRoot} to {toRoot}.");
+            if (SettingsHost.Visibility == Visibility.Visible) OpenSettings();
+        }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+}
