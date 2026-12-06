@@ -24,9 +24,11 @@ public partial class MainWindow : Window
     private string _root = "";
     private bool _rootOk;
     // the files under the root, held in memory
-    private readonly Dictionary<long, FileRec> _files = new();
-    private readonly Dictionary<string, List<FileRec>> _byFolder = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<long, FileRec> _files = new();
+    private Dictionary<string, List<FileRec>> _byFolder = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, FolderInfo> _folderStats = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Each folder's subfolders (in name order), read in the background so opening a folder never waits for the disk.</summary>
+    private Dictionary<string, List<string>> _children = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly History<Place> _history = new();
     private Place _place = new("Folders", "");
@@ -50,7 +52,8 @@ public partial class MainWindow : Window
         _settings.Save();
         _db = new Db(AppPaths.Database);
         _cache = new ThumbCache(_settings.CacheDir);
-        _thumbs = new ThumbWorker(_db, _cache, Math.Clamp(Environment.ProcessorCount / 3, 1, 4));
+        // two at most: the pictures and their thumbnails usually share one hard drive, and the window needs it too
+        _thumbs = new ThumbWorker(_db, _cache, Math.Clamp(Environment.ProcessorCount / 4, 1, 2));
         _images = new ThumbImages(_cache, Dispatcher);
         _images.Arrived += () => View.InvalidateVisual();
         _thumbs.Made += (id, w, h, dur, taken) => Dispatcher.BeginInvoke(() => ThumbMade(id, w, h, dur, taken));
@@ -80,7 +83,12 @@ public partial class MainWindow : Window
         _statusTimer.Start();
         BuildKeys();
         SizeChanged += (_, _) => { if (KeysOpen) { KeysLayer.Visibility = Visibility.Collapsed; ToggleKeys(); } };
-        Loaded += (_, _) => { OpenRoot(_settings.RootFolder); View.Focus(); };
+        Loaded += (_, _) => { OnStateChanged(null, EventArgs.Empty); OpenRoot(_settings.RootFolder); View.Focus(); };
+        SourceInitialized += (_, _) => OnStateChanged(null, EventArgs.Empty);
+        // the drive is the owner's first: thumbnails stand back while they click, type or scroll
+        PreviewMouseDown += (_, _) => _thumbs.Hold(800);
+        PreviewMouseWheel += (_, _) => _thumbs.Hold(800);
+        PreviewKeyDown += (_, _) => _thumbs.Hold(800);
     }
 
     // ---- the root folder ----
@@ -89,12 +97,13 @@ public partial class MainWindow : Window
     {
         _watcher?.Dispose(); _watcher = null;
         _thumbs.Clear();
-        _files.Clear(); _byFolder.Clear(); _folderStats.Clear();
+        _files = new(); _byFolder = new(StringComparer.OrdinalIgnoreCase); _folderStats = new(StringComparer.OrdinalIgnoreCase); _children = new(StringComparer.OrdinalIgnoreCase);
         _ticked.Clear(); _placeState.Clear(); _history.Clear(); _queries.Clear();
         _images.Clear();
         CloseViewer(); StopPreview();
         _root = root.TrimEnd('\\', '/');
         _pruned = false;
+        _rootGen++;
         if (_root.Length == 2 && _root[1] == ':') _root += "\\";
         _rootOk = Directory.Exists(_root);
         _place = new Place("Folders", _root);
@@ -103,41 +112,66 @@ public partial class MainWindow : Window
         {
             AppLog.Warn($"The folder {_root} can't be reached.");
             View.SetItems(new(), false);
-            ShowEmpty("", $"{_root} can't be reached. If it's on a drive that isn't connected, connect it and choose Retry; or choose another folder.",
+            ShowEmpty("\uE7BA", $"{_root} can't be reached. If it's on a drive that isn't connected, connect it and choose Retry; or choose another folder.",
                 ("Retry", () => OpenRoot(_root), true), ("Choose another folder…", () => OnChangeRoot(this, new RoutedEventArgs()), false));
             UpdateCrumbs();
             return;
         }
-        // show what's known straight away, then look at the disk
-        LoadModel();
         ShowPlace(_place, false);
-        Rescan(first: true);
+        // what's already known shows as soon as it's read (in the background), then the disk is looked at
+        string r = _root; int gen = _rootGen;
+        Task.Run(() => BuildModel(r, checkCache: true)).ContinueWith(t =>
+        {
+            if (gen != _rootGen) return;
+            if (t.Exception is { } ex) { AppLog.Error("Reading what Kestrel knows failed: " + ex.InnerException?.Message); return; }
+            ApplyModel(t.Result);
+            ShowPlace(_place, true);
+        }, TaskScheduler.FromCurrentSynchronizationContext());
+        Rescan(null, first: true);
         try
         {
             _watcher = new Watcher(_root, OwnFolders());
-            _watcher.Changed += () => Dispatcher.BeginInvoke(() => Rescan(first: false));
+            _watcher.Changed += scopes => Dispatcher.BeginInvoke(() => Rescan(scopes));
         }
         catch (Exception e) { AppLog.Warn($"Kestrel can't watch {_root} for changes ({e.Message}); it looks again each time it starts."); }
     }
 
-    /// <summary>Looks at every file under the root in the background and brings the database in line.</summary>
-    private void Rescan(bool first)
+    private int _rootGen;
+    private List<(string dir, bool deep)>? _pendingScopes;
+    private bool _pendingFull, _pendingAny;
+
+    /// <summary>Looks at the disk in the background and brings the database in line: only <paramref name="scopes"/> (the folders
+    /// that changed), or everything under the root when null. Then the files shown are brought up to date.</summary>
+    private void Rescan(List<(string dir, bool deep)>? scopes, bool first = false)
     {
         if (!_rootOk) return;
-        if (Interlocked.Exchange(ref _scanning, 1) == 1) { _rescanAgain = true; return; }
-        string root = _root;
+        if (Interlocked.Exchange(ref _scanning, 1) == 1)
+        {
+            // one scan at a time; what's asked for meanwhile is gathered into the next
+            _pendingAny = true;
+            if (scopes is null) _pendingFull = true; else (_pendingScopes ??= new()).AddRange(scopes);
+            return;
+        }
+        string root = _root; int gen = _rootGen;
         var job = first ? new JobProgress("Looking at files", 0) { Current = root } : null;
         _scanJob = job;
+        var own = OwnFolders();
         Task.Run(() =>
         {
-            try { return (Scanner.Sync(_db, root, FileIdProviders.Default, CancellationToken.None, n => { if (job is not null) job.Current = $"{n:N0} found so far"; }, OwnFolders()), (Exception?)null); }
-            catch (Exception e) { return ((ScanResult?)null, e); }
+            try
+            {
+                var res = Scanner.Sync(_db, root, FileIdProviders.Default, CancellationToken.None, n => { if (job is not null) { job.Current = $"{n:N0} found so far"; job.Step(500); } }, own, scopes);
+                // files changed, or a folder came, went or was renamed: the window's picture of things is read again
+                Model? m = first || res.Any || scopes is null || scopes.Any(x => x.deep) ? BuildModel(root, checkCache: false) : null;
+                return (res, m, (Exception?)null);
+            }
+            catch (Exception e) { return ((ScanResult?)null, (Model?)null, e); }
         }).ContinueWith(t =>
         {
-            var (res, err) = t.Result;
+            var (res, model, err) = t.Result;
             _scanJob = null; job?.Finish();
             Interlocked.Exchange(ref _scanning, 0);
-            if (!string.Equals(root, _root, StringComparison.OrdinalIgnoreCase)) return;
+            if (gen != _rootGen) return;
             if (err is not null)
             {
                 AppLog.Error($"Looking at {root} failed: {err.Message}");
@@ -147,53 +181,104 @@ public partial class MainWindow : Window
             {
                 foreach (long id in res.RemovedIds) { _cache.Delete(id); _images.Forget(id); _thumbs.Forget(id); _ticked.Remove(id); }
                 foreach (long id in res.ChangedIds) { _cache.Delete(id); _images.Forget(id); }
-                if (first || res.Any) AppLog.Info($"{root}: {res}");
+                if (first || res.Any) AppLog.Info($"{(scopes is null ? root : string.Join(", ", scopes.Select(x => x.dir).Distinct().Take(4)))}: {res}");
                 foreach (var e in res.Errors.Take(20)) AppLog.Warn(e);
-                if (first || res.Any) { LoadModel(); ShowPlace(_place, true); }
+                if (model is not null) { ApplyModel(model); if (ViewerOpen) ViewerFilesChanged(); ShowPlace(_place, true); }
             }
-            if (_rescanAgain) { _rescanAgain = false; Rescan(false); }
+            if (_pendingAny)
+            {
+                var next = _pendingFull ? null : _pendingScopes;
+                _pendingAny = false; _pendingFull = false; _pendingScopes = null;
+                Rescan(next);
+            }
         }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     /// <summary>Kestrel's own folders, never scanned or watched even inside the root.</summary>
     private List<string> OwnFolders() => new() { _settings.CacheDir, AppPaths.Data };
 
-    /// <summary>Reads the files under the root from the database into memory, works out each folder's counts and cover, and
-    /// queues the thumbnails that are missing.</summary>
-    private void LoadModel()
+    /// <summary>Everything the window needs about the files under the root, worked out away from the window.</summary>
+    private sealed class Model
     {
-        var list = _db.FilesUnder(_root);
-        _files.Clear(); _byFolder.Clear();
+        public Dictionary<long, FileRec> Files = new();
+        public Dictionary<string, List<FileRec>> ByFolder = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, FolderInfo> Stats = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, List<string>> Children = new(StringComparer.OrdinalIgnoreCase);
+        public List<FileRec> Need = new();
+        public bool CacheChecked;
+    }
+
+    /// <summary>Reads the files under the root from the database, each folder's subfolders from the disk, works out each
+    /// folder's counts and cover, and which thumbnails are missing. Runs in the background.</summary>
+    private Model BuildModel(string root, bool checkCache)
+    {
+        var m = new Model();
+        var list = _db.FilesUnder(root);
         foreach (var f in list)
         {
-            _files[f.Id] = f;
-            if (!_byFolder.TryGetValue(f.Folder, out var l)) _byFolder[f.Folder] = l = new List<FileRec>();
+            m.Files[f.Id] = f;
+            if (!m.ByFolder.TryGetValue(f.Folder, out var l)) m.ByFolder[f.Folder] = l = new List<FileRec>();
             l.Add(f);
         }
-        foreach (var l in _byFolder.Values) l.Sort((a, b) => NaturalComparer.Instance.Compare(a.Name, b.Name));
+        foreach (var l in m.ByFolder.Values) l.Sort((a, b) => NaturalComparer.Instance.Compare(a.Name, b.Name));
+
+        // the folder tree
+        var own = OwnFolders().Select(d => d.TrimEnd('\\') + "\\").ToList();
+        var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden };
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(root, "*", opts))
+            {
+                if (own.Any(o => (dir + "\\").StartsWith(o, StringComparison.OrdinalIgnoreCase))) continue;
+                string parent = Path.GetDirectoryName(dir) ?? root;
+                if (!m.Children.TryGetValue(parent, out var c)) m.Children[parent] = c = new List<string>();
+                c.Add(dir);
+            }
+        }
+        catch (Exception e) { AppLog.Warn($"Couldn't read the folders under {root}: {e.Message}"); }
+        foreach (var c in m.Children.Values) c.Sort((a, b) => NaturalComparer.Instance.Compare(Path.GetFileName(a), Path.GetFileName(b)));
 
         // counts, sizes and covers, added up into every folder above each file
-        var stats = new Dictionary<string, FolderInfo>(StringComparer.OrdinalIgnoreCase);
-        foreach (var folder in _byFolder.Keys.OrderBy(k => k, NaturalComparer.Instance))
+        foreach (var folder in m.ByFolder.Keys.OrderBy(k => k, NaturalComparer.Instance))
         {
-            var files = _byFolder[folder];
+            var files = m.ByFolder[folder];
             long size = files.Sum(f => f.Size);
             string? d = folder;
-            while (d is not null && d.Length >= _root.Length)
+            while (d is not null && d.Length >= root.Length)
             {
-                if (!stats.TryGetValue(d, out var s)) stats[d] = s = new FolderInfo { Path = d, Name = Path.GetFileName(d) };
-                s.Files += files.Count; s.Size += size;
-                if (s.CoverId < 0 && files.Count > 0) s.CoverId = files[0].Id;
-                if (string.Equals(d, _root, StringComparison.OrdinalIgnoreCase)) break;
+                if (!m.Stats.TryGetValue(d, out var st)) m.Stats[d] = st = new FolderInfo { Path = d, Name = Path.GetFileName(d) };
+                st.Files += files.Count; st.Size += size;
+                if (st.CoverId < 0 && files.Count > 0) st.CoverId = files[0].Id;
+                if (string.Equals(d, root, StringComparison.OrdinalIgnoreCase)) break;
                 d = Path.GetDirectoryName(d);
             }
         }
-        _folderStats = stats;
+        foreach (var (dir, kids) in m.Children)
+            if (m.Stats.TryGetValue(dir, out var st)) st.Subfolders = kids.Count;
 
-        // thumbnails still to make (or whose file in the cache has gone)
-        var need = list.Where(f => f.Thumb == 0 || (f.Thumb == 1 && !_cache.Has(f.Id))).ToList();
+        // thumbnails still to make; on opening, also any whose file in the cache has gone (one look at the cache folder)
+        HashSet<long>? have = checkCache ? _cache.AllIds() : null;
+        m.CacheChecked = checkCache;
+        foreach (var f in list)
+            if (f.Thumb == 0 || (have is not null && f.Thumb == 1 && !have.Contains(f.Id))) m.Need.Add(f);
+        return m;
+    }
+
+    /// <summary>Puts a freshly read model in place, keeping what the window learned since it was read.</summary>
+    private void ApplyModel(Model m)
+    {
+        foreach (var (id, f) in m.Files)
+        {
+            if (!_files.TryGetValue(id, out var old)) continue;
+            // a thumbnail made (or a level set) while the database was being read
+            if (f.Thumb == 0 && old.Thumb != 0 && old.Size == f.Size && old.Mtime == f.Mtime) { f.Thumb = old.Thumb; f.W = old.W; f.H = old.H; f.Duration = old.Duration; f.Taken = old.Taken; }
+            f.Level = old.Level;
+        }
+        _files = m.Files; _byFolder = m.ByFolder; _folderStats = m.Stats; _children = m.Children;
+        _ticked.RemoveWhere(id => !_files.ContainsKey(id));
+        var need = m.Need.Where(f => f.Thumb != 1 || m.CacheChecked).ToList();
         if (need.Count > 0) _thumbs.Add(need);
-        // and any thumbnails of files Kestrel no longer knows (once per root)
+        // and thumbnails of files Kestrel no longer knows (once per root)
         if (_pruned) return;
         _pruned = true;
         Task.Run(() =>
@@ -230,6 +315,8 @@ public partial class MainWindow : Window
         // remember where the last place was scrolled to
         _placeState[_place] = (View.Offset, View.SelectedIndex);
         bool samePlace = place == _place;
+        // ticks belong to the place they were made in
+        if (!samePlace && _ticked.Count > 0) { _ticked.Clear(); _tickAnchor = -1; }
         _place = place;
         if (place.Section == "Folders") _lastFolder = place.Folder;
         LoadTags();
@@ -238,8 +325,7 @@ public partial class MainWindow : Window
         {
             foreach (var dir in SubfoldersOf(place.Folder))
             {
-                var info = _folderStats.TryGetValue(dir, out var s) ? s : new FolderInfo { Path = dir, Name = Path.GetFileName(dir) };
-                try { info.Subfolders = Directory.EnumerateDirectories(dir).Count(); } catch { }
+                var info = _folderStats.TryGetValue(dir, out var s) ? s : new FolderInfo { Path = dir, Name = Path.GetFileName(dir), Subfolders = _children.TryGetValue(dir, out var k) ? k.Count : 0 };
                 items.Add(new GridEntry { Folder = info });
             }
         }
@@ -269,6 +355,8 @@ public partial class MainWindow : Window
 
     private IEnumerable<string> SubfoldersOf(string folder)
     {
+        if (_children.TryGetValue(folder, out var kids)) return kids;
+        if (_children.Count > 0) return Array.Empty<string>();      // the tree is known: this folder has none
         try
         {
             var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden };
@@ -477,7 +565,8 @@ public partial class MainWindow : Window
     /// <summary>The files an action applies to: the ticked ones, or else the chosen one.</summary>
     private List<FileRec> Targets()
     {
-        if (_ticked.Count > 0) return _ticked.Select(id => _files.TryGetValue(id, out var f) ? f : null).Where(f => f is not null).Cast<FileRec>().ToList();
+        // only ticked files that are shown here now (one moved away meanwhile is left out)
+        if (_ticked.Count > 0) return View.Items.Where(e => e.File is { } f && _ticked.Contains(f.Id)).Select(e => e.File!).ToList();
         int s = View.SelectedIndex;
         return s >= 0 && s < View.Items.Count && View.Items[s].File is { } one ? new List<FileRec> { one } : new List<FileRec>();
     }

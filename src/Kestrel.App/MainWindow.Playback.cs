@@ -22,7 +22,7 @@ public partial class MainWindow
 
     private void SetUpPlayback()
     {
-        _gridGif = new GifFrames(() => Dispatcher.BeginInvoke(() => View.InvalidateVisual())) { Limit = _settings.GifLimit, CapSec = _settings.GifCapSec };
+        _gridGif = new GifFrames(() => Dispatcher.BeginInvoke(() => { View.InvalidateVisual(); Ticking(true); })) { Limit = _settings.GifLimit, CapSec = _settings.GifCapSec };
         View.Live = (f, r) =>
         {
             if (f.Id == _previewId && _previewSink.Bitmap is { } vb) return vb;
@@ -42,14 +42,23 @@ public partial class MainWindow
         View.HoverChanged += OnHover;
         _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Max(0, _settings.HoverDelayMs)) };
         _hoverTimer.Tick += (_, _) => { _hoverTimer.Stop(); StartPreviewAt(_hoverWant); };
-        CompositionTarget.Rendering += GridTick;
         _playbackReady = true;
         ThreadPool.QueueUserWorkItem(_ => { VideoEngine.Warm(); AudioDevice.Start(); });
     }
 
+    private bool _ticking;
+
+    /// <summary>Redrawing every frame only while something plays (a GIF on screen, a video in a tile).</summary>
+    private void Ticking(bool on)
+    {
+        if (on == _ticking) return;
+        _ticking = on;
+        if (on) CompositionTarget.Rendering += GridTick; else CompositionTarget.Rendering -= GridTick;
+    }
+
     private void GridTick(object? s, EventArgs e)
     {
-        if (ViewerOpen || !_playbackReady) return;
+        if (ViewerOpen || !_playbackReady || !((_settings.GridGifs && _gridGif!.Any) || _previewId >= 0)) { Ticking(false); return; }
         bool redraw = _settings.GridGifs && _gridGif!.Due();
         if (_previewId >= 0 && _preview is not null)
         {
@@ -97,6 +106,7 @@ public partial class MainWindow
         _previewId = f.Id;
         _preview.Volume = _settings.Volume;
         _preview.Play(f.Id, f.Path, 0, !_settings.PreviewSound, Math.Max(160, (int)(r.Width * scale)), Math.Max(160, (int)(r.Height * scale)), true, srcPixels: (long)f.W * f.H);
+        Ticking(true);
     }
 
     private void StopPreview()
@@ -117,7 +127,7 @@ public partial class MainWindow
         var stack = new StackPanel();
         stack.Children.Add(Ui.Title("Playback"));
         stack.Children.Add(Ui.Head("GIFs in the grid"));
-        stack.Children.Add(Ui.Check("Animate GIFs", _settings.GridGifs, v => { _settings.GridGifs = v; _settings.Save(); if (!v) _gridGif?.Clear(); View.InvalidateVisual(); }, "GIFs on screen play; off shows their first frame"));
+        stack.Children.Add(Ui.Check("Animate GIFs", _settings.GridGifs, v => { _settings.GridGifs = v; _settings.Save(); if (!v) _gridGif?.Clear(); else Ticking(true); View.InvalidateVisual(); }, "GIFs on screen play; off shows their first frame"));
         stack.Children.Add(SliderRow("Play the first", 0, 30, _settings.GifCapSec, v => v < 0.5 ? "all of it" : $"{v:0} s", v =>
         {
             _settings.GifCapSec = Math.Round(v); _settings.Save();

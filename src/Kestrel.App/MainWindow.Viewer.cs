@@ -68,6 +68,8 @@ public partial class MainWindow
         _vIndex = Math.Max(0, files.IndexOf(f));
         BuildViewer();
         ViewerHost.Visibility = Visibility.Visible;
+        CompositionTarget.Rendering -= ViewerTick;
+        CompositionTarget.Rendering += ViewerTick;
         StopPreview();
         ShowViewerFile(true);
         Keyboard.Focus(this);
@@ -81,6 +83,8 @@ public partial class MainWindow
         _vGif?.Clear();
         _vCache.Clear();
         ViewerHost.Visibility = Visibility.Collapsed;
+        CompositionTarget.Rendering -= ViewerTick;
+        Ticking(true);       // the grid's GIFs carry on
         StatusBar.Visibility = _panelsHidden ? Visibility.Collapsed : Visibility.Visible;
         ScreenText.Text = _place.Section == "All" ? "All" : (string.Equals(_place.Folder, _root, StringComparison.OrdinalIgnoreCase) ? "Folders" : Path.GetFileName(_place.Folder));
         // back on the file you were looking at
@@ -142,7 +146,6 @@ public partial class MainWindow
         grid.Children.Add(_vSide);
         ViewerHost.Children.Add(grid);
         ApplyViewerPanel();
-        CompositionTarget.Rendering += ViewerTick;
     }
 
     private void ApplyViewerPanel()
@@ -177,6 +180,7 @@ public partial class MainWindow
         var f = ViewerFile;
         if (f is null || _stage is null) { CloseViewer(); return; }
         long token = ++_vLoading;
+        _thumbs.Hold(2500);      // the picture comes off the drive first
         _vVideo?.Stop();
         _vSink.Reset();
         _vGif?.Clear();
@@ -246,7 +250,7 @@ public partial class MainWindow
     {
         if (!ViewerOpen || _stage is null) return;
         var f = ViewerFile;
-        if (f is null) return;
+        if (f is null || f.Kind == MediaKind.Image) return;
         if (f.Kind == MediaKind.Gif && _vGif is not null && _vGif.Due() && _vGif.Frame(f.Id) is { } gf) _stage.Frame(gf);
         if (f.Kind == MediaKind.Video && _vVideo is not null)
         {

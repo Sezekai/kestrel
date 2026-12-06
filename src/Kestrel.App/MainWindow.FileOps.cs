@@ -46,6 +46,7 @@ public partial class MainWindow
         {
             job.Finish();
             ForgetFiles(gone);
+            _opScopes = gone.Select(f => (f.Folder, false)).Distinct().ToList();
             if (gone.Count > 0) Toast(gone.Count == 1 ? $"Sent {gone[0].Name} to the Recycle Bin." : $"Sent {gone.Count:N0} files to the Recycle Bin.");
             if (failed.Count > 0) Toast(failed.Count == 1 ? $"Not deleted: {failed[0]}" : $"{failed.Count:N0} files weren't deleted. The log (L) says why.", true);
             AfterFilesChanged();
@@ -65,11 +66,15 @@ public partial class MainWindow
         }
     }
 
+    private List<(string, bool)>? _opScopes;
+
     private void AfterFilesChanged()
     {
         if (ViewerOpen) ViewerFilesChanged();
         ShowPlace(_place, true);
-        Rescan(false);
+        // the folders involved are looked at again straight away (the watcher would see them too, a moment later)
+        Rescan(_opScopes ?? new() { (_place.Folder, false) });
+        _opScopes = null;
     }
 
     /// <summary>Runs work on its own thread (Windows' Recycle Bin wants one that can show its own question), then <paramref name="done"/> on the window's.</summary>
@@ -199,6 +204,7 @@ public partial class MainWindow
             Toast($"{verb} {Human.Count(done, "file", "files")} to {Path.GetFileName(folder.TrimEnd('\\'))}" + (skipped > 0 ? $"; skipped {skipped:N0}" : "") + ".");
             if (failed.Count > 0) Toast(failed.Count == 1 ? failed[0] : $"{failed.Count:N0} files couldn't be {(move ? "moved" : "copied")}. The log (L) says why.", true);
             after?.Invoke();
+            _opScopes = plan.Select(p => (Path.GetDirectoryName(p.src) ?? folder, false)).Append((folder.TrimEnd('\\'), false)).Distinct().ToList();
             if (move && done > 0)
             {
                 // moved files leave this place at once; the scan brings them in wherever they went
@@ -233,7 +239,7 @@ public partial class MainWindow
             f.Path = to; f.Name = Path.GetFileName(to); f.Ext = Path.GetExtension(to).TrimStart('.').ToLowerInvariant();
             ViewerChanged();
             ShowPlace(_place, true);
-            Rescan(false);
+            Rescan(new() { (f.Folder, false) });
         }
         catch (Exception e) { Toast($"{f.Name} couldn't be renamed: {e.Message}", true); }
     }
@@ -250,8 +256,8 @@ public partial class MainWindow
         if (name is null || name == fo.Name) return;
         try
         {
-            Transfer.Rename(fo.Path, name);      // the scan sees the whole folder arrive under its new name and moves its tags with it
-            Rescan(false);
+            string to = Transfer.Rename(fo.Path, name);      // the scan sees the whole folder arrive under its new name and moves its tags with it
+            Rescan(new() { (fo.Path, true), (to, true), (Path.GetDirectoryName(fo.Path)!, false) });
         }
         catch (Exception e) { Toast($"{fo.Name} couldn't be renamed: {e.Message}", true); }
     }
@@ -263,6 +269,6 @@ public partial class MainWindow
         {
             if (RecycleBin.Send(fo.Path, out var err)) OpLog.Write("Deleted folder (Recycle Bin)", fo.Path);
             else { AppLog.Error($"{fo.Path} wasn't deleted: {err}."); OpLog.Write("Folder not deleted", fo.Path, null, err); }
-        }, () => { Rescan(false); ShowPlace(_place, true); });
+        }, () => { Rescan(new() { (fo.Path, true), (Path.GetDirectoryName(fo.Path)!, false) }); ShowPlace(_place, true); });
     }
 }

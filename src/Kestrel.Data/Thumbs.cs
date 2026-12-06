@@ -145,6 +145,20 @@ public sealed class ThumbCache
         catch { return null; }
     }
 
+    /// <summary>The ids of every thumbnail in the cache: one look at the folder instead of one per file.</summary>
+    public HashSet<long> AllIds()
+    {
+        var set = new HashSet<long>();
+        try
+        {
+            if (Directory.Exists(Dir))
+                foreach (var f in Directory.EnumerateFiles(Dir, "*.webp", SearchOption.AllDirectories))
+                    if (long.TryParse(Path.GetFileNameWithoutExtension(f), out long id)) set.Add(id);
+        }
+        catch { }
+        return set;
+    }
+
     /// <summary>Removes thumbnails whose file Kestrel no longer knows (after a reset, or files gone while it was closed).</summary>
     public int Prune(HashSet<long> keep)
     {
@@ -180,6 +194,10 @@ public sealed class ThumbWorker : IDisposable
     public event Action<long, string>? Failed;
     public event Action? Idle;
     public volatile bool Paused;
+    private long _holdUntil;
+
+    /// <summary>Stands back for a moment (the owner is clicking, typing or opening something), so the drive is theirs first.</summary>
+    public void Hold(int ms) => Interlocked.Exchange(ref _holdUntil, Math.Max(Interlocked.Read(ref _holdUntil), Environment.TickCount64 + ms));
 
     public ThumbWorker(Db db, ThumbCache cache, int threads)
     {
@@ -243,7 +261,7 @@ public sealed class ThumbWorker : IDisposable
         while (!_stop.IsCancellationRequested)
         {
             try { _signal.Wait(_stop.Token); } catch (OperationCanceledException) { return; }
-            while (Paused && !_stop.IsCancellationRequested) Thread.Sleep(200);
+            while ((Paused || Environment.TickCount64 < Interlocked.Read(ref _holdUntil)) && !_stop.IsCancellationRequested) Thread.Sleep(100);
             FileRec? f = null;
             lock (_lock)
             {

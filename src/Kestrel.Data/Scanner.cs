@@ -22,7 +22,8 @@ public sealed class ScanResult
 /// </summary>
 public static class Scanner
 {
-    public static ScanResult Sync(Db db, string root, IFileIdProvider? ids, CancellationToken ct, Action<int>? found = null, IReadOnlyList<string>? skip = null)
+    /// <param name="scopes">Only these folders (each with or without everything below it); null for the whole root.</param>
+    public static ScanResult Sync(Db db, string root, IFileIdProvider? ids, CancellationToken ct, Action<int>? found = null, IReadOnlyList<string>? skip = null, IReadOnlyList<(string dir, bool deep)>? scopes = null)
     {
         // Kestrel's own folders (the cache) are never looked at, even when they're inside the root
         var skipDirs = (skip ?? Array.Empty<string>()).Select(d => Path.GetFullPath(d).TrimEnd('\\', '/') + Path.DirectorySeparatorChar).ToList();
@@ -30,13 +31,33 @@ public static class Scanner
         root = Path.GetFullPath(root).TrimEnd('\\', '/');
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"The folder {root} can't be reached. Is the drive connected?");
 
-        var known = db.FilesUnder(root).ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        var scopeList = scopes?.Select(x => (dir: Path.GetFullPath(x.dir).TrimEnd('\\', '/'), x.deep))
+            .Where(x => string.Equals(x.dir, root, StringComparison.OrdinalIgnoreCase) || x.dir.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            .Distinct().ToList();
+        bool InScope(string folder) => scopeList is null || scopeList.Any(x => string.Equals(folder, x.dir, StringComparison.OrdinalIgnoreCase)
+            || (x.deep && folder.StartsWith(x.dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));
+        var known = db.FilesUnder(root).Where(f => InScope(f.Folder)).ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var added = new List<FileRec>(); var changed = new List<FileRec>();
         var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden };
+        var shallow = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden };
+        IEnumerable<FileInfo> Files()
+        {
+            if (scopeList is null) { foreach (var f in new DirectoryInfo(root).EnumerateFiles("*", opts)) yield return f; yield break; }
+            var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // deep scopes first, so a folder inside one isn't read twice
+            foreach (var (dir, deep) in scopeList.OrderByDescending(x => x.deep))
+            {
+                if (!Directory.Exists(dir)) continue;
+                if (!deep && scopeList.Any(x => x.deep && (dir + Path.DirectorySeparatorChar).StartsWith(x.dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))) continue;
+                IEnumerable<FileInfo> list;
+                try { list = new DirectoryInfo(dir).EnumerateFiles("*", deep ? opts : shallow).ToList(); } catch { continue; }
+                foreach (var f in list) if (done.Add(f.FullName)) yield return f;
+            }
+        }
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         int n = 0;
-        foreach (var info in new DirectoryInfo(root).EnumerateFiles("*", opts))
+        foreach (var info in Files())
         {
             ct.ThrowIfCancellationRequested();
             if (!MediaTypes.TryGetKind(info.Extension, out var kind)) continue;

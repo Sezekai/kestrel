@@ -172,14 +172,14 @@ public partial class MainWindow
             {
                 var src = files[0];
                 string copy = Transfer.One(src.Path, _place.Folder, false, Clash.KeepBoth, p => RecycleBin.Send(p, out _))!;
-                Rescan(false); await Task.Delay(2500);
+                Rescan(new() { (_place.Folder, false) }); await Task.Delay(2500);
                 var c = _files.Values.FirstOrDefault(f => string.Equals(f.Path, copy, StringComparison.OrdinalIgnoreCase));
                 if (c is null) { code = 6; AppLog.Info("Self-test: the copy didn't show up."); }
                 else
                 {
                     ToggleTag(_tags[0], new() { c });
                     string renamed = Transfer.Rename(c.Path, "renamed copy" + Path.GetExtension(c.Path));
-                    Rescan(false); await Task.Delay(2500);
+                    Rescan(new() { (_place.Folder, false) }); await Task.Delay(2500);
                     var r = _files.Values.FirstOrDefault(f => string.Equals(f.Path, renamed, StringComparison.OrdinalIgnoreCase));
                     if (r is null || r.Id != c.Id) { code = 7; AppLog.Info("Self-test: a renamed file wasn't recognised as the same file."); }
                     else if (!(_db.TagsOn(_scope).TryGetValue(r.Id, out var tl) && tl.Contains(_tags[0].Id))) { code = 8; AppLog.Info("Self-test: a renamed file lost its tag."); }

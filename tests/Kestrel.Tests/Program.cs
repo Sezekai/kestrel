@@ -304,6 +304,38 @@ finally { try { Directory.Delete(tmp, true); } catch { } }
     try { Directory.Delete(dir, true); } catch { }
 }
 
+// ---- looking only at the folders that changed ----
+{
+    string dir = Path.Combine(Path.GetTempPath(), "kestrel-scope-" + Guid.NewGuid().ToString("N")[..8]);
+    string root = Path.Combine(dir, "Sort"), a = Path.Combine(root, "A"), b = Path.Combine(root, "B"), c = Path.Combine(root, "C");
+    foreach (var d in new[] { a, b, c }) Directory.CreateDirectory(d);
+    for (int i = 0; i < 3; i++) { File.WriteAllBytes(Path.Combine(a, $"a{i}.png"), new byte[] { 1 }); File.WriteAllBytes(Path.Combine(c, $"c{i}.png"), new byte[] { 1 }); }
+    var db = new Db(Path.Combine(dir, "k.db"));
+    var ids = new FakeIds();
+    Scanner.Sync(db, root, ids, CancellationToken.None);
+    var tag = db.AddTag(a, "T", "A", "#9b86ff");
+    var moving = db.FilesUnder(a).First(f => f.Name == "a0.png");
+    db.SetTag(new[] { moving.Id }, tag.Id, true);
+    // C changes on disk but isn't asked about: it's left alone
+    File.Delete(Path.Combine(c, "c0.png"));
+    File.Move(Path.Combine(a, "a0.png"), Path.Combine(b, "a0.png"));
+    ids.Rename(Path.Combine(a, "a0.png"), Path.Combine(b, "a0.png"));
+    var r = Scanner.Sync(db, root, ids, CancellationToken.None, scopes: new List<(string, bool)> { (a, false), (b, false) });
+    Check(r.Renamed == 1 && r.Removed == 0 && r.Added == 0, "a move between two looked-at folders is a move: " + r);
+    Check(db.File(moving.Id)!.Folder == b, "the moved file is in its new folder");
+    Check(!db.TagsOn(a).ContainsKey(moving.Id), "and lost the old folder's tag");
+    Check(db.FilesUnder(c).Count == 3, "a folder not looked at is left as it was");
+    var r2 = Scanner.Sync(db, root, ids, CancellationToken.None, scopes: new List<(string, bool)> { (root, true) });
+    Check(r2.Removed == 1 && db.FilesUnder(c).Count == 2, "a deep look at the root finds the rest");
+    // a whole folder renamed: looked at deep, old and new
+    string b2 = Path.Combine(root, "B renamed");
+    Directory.Move(b, b2);
+    ids.Rename(Path.Combine(b, "a0.png"), Path.Combine(b2, "a0.png"));
+    var r3 = Scanner.Sync(db, root, ids, CancellationToken.None, scopes: new List<(string, bool)> { (b, true), (b2, true), (root, false) });
+    Check(r3.Renamed == 1 && r3.Removed == 0, "a renamed folder's files are recognised: " + r3);
+    try { Directory.Delete(dir, true); } catch { }
+}
+
 Console.WriteLine($"{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 
