@@ -25,8 +25,8 @@ public sealed class Theme
 
     public sealed class AccentPart
     {
-        [JsonPropertyName("stops")] public List<string> Stops { get; set; } = new() { "#b6f05a", "#2fd6b4" };
-        [JsonPropertyName("angle")] public double Angle { get; set; } = 90;
+        [JsonPropertyName("stops")] public List<string> Stops { get; set; } = new(Looks.KestrelAccent);
+        [JsonPropertyName("angle")] public double Angle { get; set; } = 135;
         [JsonPropertyName("onAccent")] public string OnAccent { get; set; } = "auto";
     }
     public sealed class FontPart { [JsonPropertyName("family")] public string Family { get; set; } = "Inter"; [JsonPropertyName("size")] public double Size { get; set; } = 13; }
@@ -102,9 +102,12 @@ public static class Looks
     public static readonly (string key, string label)[] StateLabels = { ("ok", "Success"), ("warn", "Warning"), ("danger", "Danger") };
     public static readonly Dictionary<string, string> DefaultStates = new() { ["ok"] = "#52d39a", ["warn"] = "#f2b64c", ["danger"] = "#f0616d" };
 
+    /// <summary>Kestrel's own accent, the colours of its icon (no other app of the owner's uses them).</summary>
+    public static readonly string[] KestrelAccent = { "#ffc24b", "#ff5a36" };
+
     public static readonly (string name, string[] stops)[] Accents =
     {
-        ("Lime → Teal", new[] { "#b6f05a", "#2fd6b4" }), ("Violet → Blue", new[] { "#a497ff", "#74a0ff" }), ("Violet → Pink", new[] { "#b08cff", "#ff7ab6" }),
+        ("Amber → Vermilion (Kestrel)", KestrelAccent), ("Lime → Teal", new[] { "#b6f05a", "#2fd6b4" }), ("Violet → Blue", new[] { "#a497ff", "#74a0ff" }), ("Violet → Pink", new[] { "#b08cff", "#ff7ab6" }),
         ("Teal → Violet", new[] { "#2fe0c0", "#9b86ff" }), ("Blue → Cyan", new[] { "#6b98ff", "#3fd3f0" }), ("Aqua → Lime", new[] { "#3fe0e0", "#b6f05a" }),
         ("Mint → Sky", new[] { "#7ef0b6", "#7cc4ff" }), ("Amber → Pink", new[] { "#ffb547", "#ff6f91" }), ("Coral → Orange", new[] { "#ff7a6b", "#ffb04d" }),
         ("Sunset", new[] { "#ffb347", "#ff6a88", "#b47cff" }), ("Rose → Peach", new[] { "#ff8fb1", "#ffc59b" }), ("Gold → Lime", new[] { "#ffd25e", "#b6f05a" }),
@@ -293,6 +296,9 @@ public static class Looks
             {
                 var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(StoreFile), Json) ?? new Store();
                 s.Current = (s.Current ?? new Theme()).Clean();
+                // the look as it came, before Kestrel had its own accent: it moves to the new default
+                if (s.Current.Accent.Stops.SequenceEqual(new[] { "#b6f05a", "#2fd6b4" }, StringComparer.OrdinalIgnoreCase) && (s.Active is "Default" or ""))
+                { s.Current.Accent.Stops = new(KestrelAccent); s.Current.Accent.Angle = 135; }
                 s.Saved = (s.Saved ?? new()).Select(x => x.Clean()).ToList();
                 return s;
             }
@@ -310,7 +316,7 @@ public static class Looks
     public static string ToFile(Theme t) => JsonSerializer.Serialize(t, Json);
     public static Theme FromFile(string text) => (JsonSerializer.Deserialize<Theme>(text, Json) ?? throw new InvalidDataException("not a theme file")).Clean();
 
-    /// <summary>"Obsidian · Lime → Teal · Inter · Standard · Compact" (Custom where it matches no preset).</summary>
+    /// <summary>"Obsidian · Amber → Vermilion · Inter · Standard · Compact" (Custom where it matches no preset).</summary>
     public static string Describe(Theme t)
     {
         string bg = Backgrounds.FirstOrDefault(b => b.Value.Colours.All(kv => string.Equals(t.Background.GetValueOrDefault(kv.Key), kv.Value, StringComparison.OrdinalIgnoreCase))).Value?.Name ?? "Custom background";

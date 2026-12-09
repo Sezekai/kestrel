@@ -173,7 +173,7 @@ public partial class MainWindow
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var close = Ui.Btn("Close", CloseSettings, "Ghost");
         DockPanel.SetDock(close, Dock.Right); top.Children.Add(close);
-        var reset = Ui.Btn("Reset to default", () => { _looks.Current = new Theme(); _looks.Active = "Default"; LookChanged(rebuild: true); }, null, "Obsidian, Lime → Teal, Inter, Standard, Compact, Flat; saved themes stay");
+        var reset = Ui.Btn("Reset to default", () => { _looks.Current = new Theme(); _looks.Active = "Default"; LookChanged(rebuild: true); }, null, "Obsidian, Amber → Vermilion, Inter, Standard, Compact, Flat; saved themes stay");
         DockPanel.SetDock(reset, Dock.Right); reset.Margin = new Thickness(0, 0, 8, 0); top.Children.Add(reset);
         top.Children.Add(new TextBlock { Text = "Look", FontSize = (double)FindResource("TitleSize"), FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
         p.Children.Add(top);

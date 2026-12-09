@@ -55,6 +55,7 @@ public partial class MainWindow
     private Slider? _vVolume;
     private long _vLoading;
     private readonly Dictionary<long, BitmapSource> _vCache = new();
+    private CursorHider? _stageCursor;
 
     public bool ViewerOpen => ViewerHost.Visibility == Visibility.Visible;
     private FileRec? ViewerFile => ViewerOpen && _vIndex >= 0 && _vIndex < _vList.Count ? _vList[_vIndex] : null;
@@ -100,6 +101,7 @@ public partial class MainWindow
         _stage = new ViewerStage();
         _stage.ZoomChanged += () => { if (_vPanel is not null) UpdateZoomText(); };
         _stage.DoubleClicked += () => { if (_stage.Fitted) _stage.Actual(); else _stage.Fit(); };
+        _stageCursor = new CursorHider(_stage, _ => ViewerFile is { Kind: MediaKind.Video or MediaKind.Gif });
         _vGif = new GifFrames(() => { }) { Limit = 1, CapSec = 0, BudgetPerGif = 400L << 20, MaxFrames = 3000 };
         _vVideo = new VideoEngine { Loop = _settings.ViewerLoop };
         _vVideo.FailedToPlay += _ => Dispatcher.BeginInvoke(() => Toast($"This video can't be played: {_vVideo.Error}.", true));
@@ -212,6 +214,7 @@ public partial class MainWindow
         var near = _vList.Skip(Math.Max(0, _vIndex - 2)).Take(5).Select(x => x.Id).ToHashSet();
         foreach (var id in _vCache.Keys.Where(id => !near.Contains(id)).ToList()) _vCache.Remove(id);
         RebuildViewerPanel();
+        if (f.Kind is MediaKind.Video or MediaKind.Gif) _stageCursor?.Poke(); else _stageCursor?.Show();
     }
 
     /// <summary>The whole picture, decoded in the background (very large ones at most 8,000 px across).</summary>

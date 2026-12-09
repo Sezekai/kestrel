@@ -37,7 +37,7 @@ public sealed class AppSettings
     /// <summary>Off, Hover (a video plays where the mouse rests) or Click (the play button on a tile).</summary>
     public string GridVideos { get; set; } = "Hover";
     public bool PreviewSound { get; set; }
-    public int HoverDelayMs { get; set; } = 350;
+    public int HoverDelayMs { get; set; } = 0;
 
     // the viewer
     public bool ViewerAutoplay { get; set; } = true;
@@ -58,7 +58,11 @@ public sealed class AppSettings
         try
         {
             if (File.Exists(AppPaths.SettingsFile))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), Json) ?? new AppSettings();
+            {
+                var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), Json) ?? new AppSettings();
+                if (s.HoverDelayMs == 350) s.HoverDelayMs = 0;      // the old default: videos now play as soon as the mouse is on them
+                return s;
+            }
         }
         catch (Exception e) { AppLog.Warn("Settings couldn't be read, so the defaults are used: " + e.Message); }
         return new AppSettings();

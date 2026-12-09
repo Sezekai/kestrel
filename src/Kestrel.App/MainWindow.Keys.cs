@@ -10,7 +10,7 @@ namespace Kestrel.App;
 public partial class MainWindow
 {
     /// <summary>Letters and numbers Kestrel uses itself, so tags can't have them (the tag key picker greys them out).</summary>
-    public static readonly string[] ReservedKeys = { "F", "H", "I", "K", "L", "M", "Q", "R", "S", "0", "1" };
+    public static readonly string[] ReservedKeys = { "F", "H", "I", "K", "L", "M", "Q", "R", "S", "X", "0", "1" };
 
     private static readonly (string group, (string keys, string does)[] rows)[] KeyList =
     {
@@ -39,7 +39,7 @@ public partial class MainWindow
             ("Home  ·  End", "First / last"),
             ("Page Up  ·  Page Down", "A screen up / down"),
             ("+  ·  −  ·  Ctrl + wheel", "Bigger or smaller tiles"),
-            ("Ctrl+click  ·  Ctrl+Space", "Tick or untick"),
+            ("X  ·  Ctrl+click  ·  Ctrl+Space", "Tick or untick"),
             ("Shift+click  ·  Shift+arrows", "Tick a run of tiles"),
             ("Ctrl+A", "Tick every file shown"),
             ("R", "Shuffle (sort at random)"),
@@ -64,6 +64,7 @@ public partial class MainWindow
             ("↑ ↓  ·  + −  ·  wheel", "Zoom (keeps the middle still); ↑ ↓ is the volume for videos"),
             ("0  ·  1  ·  double-click", "Fit / actual size"),
             ("Space", "Play or pause a video"),
+            ("X", "Tick or untick"),
             ("Shift+←  ·  Shift+→", "5 seconds back / on"),
             ("M", "Sound on or off"),
             ("Esc  ·  Backspace  ·  mouse back", "Close the viewer"),
@@ -199,7 +200,7 @@ public partial class MainWindow
         if (ViewerOpen)
         {
             if (mods == ModifierKeys.Alt && key == Key.Left) { CloseViewer(); e.Handled = true; return; }
-            if (mods == ModifierKeys.Control && key == Key.Space && ViewerFile is { } vf)
+            if ((mods == ModifierKeys.Control && key == Key.Space || mods == ModifierKeys.None && key == Key.X) && ViewerFile is { } vf)
             {
                 if (!_ticked.Remove(vf.Id)) _ticked.Add(vf.Id);
                 TicksChanged(); ViewerChanged(); e.Handled = true; return;
@@ -236,6 +237,7 @@ public partial class MainWindow
             case Key.H when mods == ModifierKeys.None: TogglePanels(); e.Handled = true; return;
             case Key.Q when mods == ModifierKeys.None: OpenQuick(); e.Handled = true; return;
             case Key.R when mods == ModifierKeys.None: Reshuffle(); e.Handled = true; return;
+            case Key.X when mods == ModifierKeys.None: if (sel >= 0) Tick(sel); e.Handled = true; return;
             case Key.OemQuestion or Key.Divide when mods == ModifierKeys.None: SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return;
             case Key.Back: Back(); e.Handled = true; return;
             case Key.Left: Move(sel < 0 ? 0 : View.Neighbour(sel, -1, 0)); e.Handled = true; return;

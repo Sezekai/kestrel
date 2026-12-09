@@ -57,7 +57,7 @@ yourself. What it's for and what was decided is in [PRODUCT.md](PRODUCT.md).
 | ← → ↑ ↓, Home, End, Page Up/Down | Move through the tiles (in the viewer: previous / next) |
 | Enter, double-click | Open the folder, or the file in the viewer |
 | + −, Ctrl + wheel | Tile size (in the viewer: zoom) |
-| Ctrl+click, Ctrl+Space, Shift | Tick |
+| X, Ctrl+click, Ctrl+Space, Shift | Tick |
 | Ctrl+A | Tick every file shown |
 | Ctrl+Tab | Folders / All |
 | R | Shuffle |
@@ -71,6 +71,7 @@ yourself. What it's for and what was decided is in [PRODUCT.md](PRODUCT.md).
 | Viewer: ↑ ↓ | Zoom (volume for videos) |
 | Viewer: 0, 1, double-click | Fit, actual size |
 | Viewer: Space, M, Shift+← → | Play/pause, sound, 5 s back/on |
+| Viewer: X | Tick |
 
 ## For developers
 

@@ -47,6 +47,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // the taskbar's icon: set from the picture too, so it shows even where an .ico frame can't be read
+        try { Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/kestrel.png")); } catch { }
         _settings = AppSettings.Load();
         _settings.UncleanExits++;
         _settings.Save();
@@ -83,8 +85,9 @@ public partial class MainWindow : Window
         _statusTimer.Start();
         BuildKeys();
         SizeChanged += (_, _) => { if (KeysOpen) { KeysLayer.Visibility = Visibility.Collapsed; ToggleKeys(); } };
-        Loaded += (_, _) => { OnStateChanged(null, EventArgs.Empty); OpenRoot(_settings.RootFolder); View.Focus(); };
+        Loaded += (_, _) => { OnStateChanged(null, EventArgs.Empty); Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OnStateChanged(null, EventArgs.Empty)); OpenRoot(_settings.RootFolder); View.Focus(); };
         SourceInitialized += (_, _) => OnStateChanged(null, EventArgs.Empty);
+        LocationChanged += (_, _) => { if (WindowState == WindowState.Maximized) OnStateChanged(null, EventArgs.Empty); };
         // the drive is the owner's first: thumbnails stand back while they click, type or scroll
         PreviewMouseDown += (_, _) => _thumbs.Hold(800);
         PreviewMouseWheel += (_, _) => _thumbs.Hold(800);
@@ -142,7 +145,7 @@ public partial class MainWindow : Window
 
     /// <summary>Looks at the disk in the background and brings the database in line: only <paramref name="scopes"/> (the folders
     /// that changed), or everything under the root when null. Then the files shown are brought up to date.</summary>
-    private void Rescan(List<(string dir, bool deep)>? scopes, bool first = false)
+    private void Rescan(List<(string dir, bool deep)>? scopes, bool first = false, bool force = false)
     {
         if (!_rootOk) return;
         if (Interlocked.Exchange(ref _scanning, 1) == 1)
@@ -162,7 +165,7 @@ public partial class MainWindow : Window
             {
                 var res = Scanner.Sync(_db, root, FileIdProviders.Default, CancellationToken.None, n => { if (job is not null) { job.Current = $"{n:N0} found so far"; job.Step(500); } }, own, scopes);
                 // files changed, or a folder came, went or was renamed: the window's picture of things is read again
-                Model? m = first || res.Any || scopes is null || scopes.Any(x => x.deep) ? BuildModel(root, checkCache: false) : null;
+                Model? m = first || force || res.Any || scopes is null || scopes.Any(x => x.deep) ? BuildModel(root, checkCache: false) : null;
                 return (res, m, (Exception?)null);
             }
             catch (Exception e) { return ((ScanResult?)null, (Model?)null, e); }
@@ -187,6 +190,7 @@ public partial class MainWindow : Window
             }
             if (_pendingAny)
             {
+                force = false;
                 var next = _pendingFull ? null : _pendingScopes;
                 _pendingAny = false; _pendingFull = false; _pendingScopes = null;
                 Rescan(next);
@@ -634,8 +638,33 @@ public partial class MainWindow : Window
     private void OnStateChanged(object? sender, EventArgs e)
     {
         MaxBtn.Content = WindowState == WindowState.Maximized ? "" : "";
-        // a maximised borderless window hangs over the screen edge by the resize border: keep the content inside
-        Frame.Margin = WindowState == WindowState.Maximized && !_fullScreen ? new Thickness(7) : new Thickness(0);
+        // a maximised borderless window hangs over the screen's edges: keep the content exactly inside, so the window buttons
+        // reach the very corner (throw the mouse into the top right and click to close), with no resize border there
+        bool max = WindowState == WindowState.Maximized && !_fullScreen;
+        Frame.Margin = max ? Overhang() : new Thickness(0);
+        Chrome.ResizeBorderThickness = max || _fullScreen ? new Thickness(0) : new Thickness(6);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] private struct RECT { public int L, T, R, B; }
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] private struct MONITORINFO { public int cbSize; public RECT Monitor, Work; public uint Flags; }
+
+    /// <summary>How far the maximised window reaches past the screen's work area on each side, in the window's units.</summary>
+    private Thickness Overhang()
+    {
+        try
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var w)) return new Thickness(7);
+            var mi = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
+            if (!GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref mi)) return new Thickness(7);
+            var dpi = VisualTreeHelper.GetDpi(this);
+            double sx = dpi.DpiScaleX, sy = dpi.DpiScaleY;
+            return new Thickness(Math.Max(0, mi.Work.L - w.L) / sx, Math.Max(0, mi.Work.T - w.T) / sy, Math.Max(0, w.R - mi.Work.R) / sx, Math.Max(0, w.B - mi.Work.B) / sy);
+        }
+        catch { return new Thickness(7); }
     }
 
     private void OnMinimize(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;

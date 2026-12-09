@@ -31,25 +31,24 @@ public partial class MainWindow
     {
         if (_opJob is { Finished: false }) { Toast("Wait for the file operation that's running to finish."); return; }
         var job = _opJob = new JobProgress(files.Count == 1 ? "Deleting" : $"Deleting {files.Count:N0} files", files.Count);
-        var gone = new List<FileRec>();
-        var failed = new List<string>();
-        RunSta(() =>
-        {
-            foreach (var f in files)
-            {
-                job.Current = f.Name;
-                if (RecycleBin.Send(f.Path, out var err)) { gone.Add(f); OpLog.Write("Deleted (Recycle Bin)", f.Path); }
-                else { failed.Add($"{f.Name}: {err}"); AppLog.Error($"{f.Path} wasn't deleted: {err}."); OpLog.Write("Not deleted", f.Path, null, err); }
-                job.Step();
-            }
-        }, () =>
+        job.Current = files.Count == 1 ? files[0].Name : $"{files[0].Name} and {files.Count - 1:N0} more";
+        // gone from the grid (and the viewer moves on) at once; anything Windows keeps comes back
+        ForgetFiles(files);
+        if (ViewerOpen) ViewerFilesChanged();
+        ShowPlace(_place, true);
+        var paths = files.Select(f => f.Path).ToList();
+        List<(string path, string error)> left = new();
+        RunSta(() => { left = RecycleBin.SendMany(paths, n => job.Step(n)); }, () =>
         {
             job.Finish();
-            ForgetFiles(gone);
-            _opScopes = gone.Select(f => (f.Folder, false)).Distinct().ToList();
-            if (gone.Count > 0) Toast(gone.Count == 1 ? $"Sent {gone[0].Name} to the Recycle Bin." : $"Sent {gone.Count:N0} files to the Recycle Bin.");
-            if (failed.Count > 0) Toast(failed.Count == 1 ? $"Not deleted: {failed[0]}" : $"{failed.Count:N0} files weren't deleted. The log (L) says why.", true);
-            AfterFilesChanged();
+            var kept = left.Select(l => l.path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in paths)
+                if (kept.Contains(p)) { var err = left.First(l => string.Equals(l.path, p, StringComparison.OrdinalIgnoreCase)).error; AppLog.Error($"{p} wasn't deleted: {err}."); OpLog.Write("Not deleted", p, null, err); }
+                else OpLog.Write("Deleted (Recycle Bin)", p);
+            int gone = paths.Count - kept.Count;
+            if (gone > 0) Toast(gone == 1 && files.Count == 1 ? $"Sent {files[0].Name} to the Recycle Bin." : $"Sent {gone:N0} files to the Recycle Bin.");
+            if (kept.Count > 0) Toast(kept.Count == 1 ? $"Not deleted: {Path.GetFileName(left[0].path)}: {left[0].error}" : $"{kept.Count:N0} files weren't deleted, so they're back. The log (L) says why.", true);
+            Rescan(files.Select(f => (f.Folder, false)).Distinct().ToList(), force: kept.Count > 0);
         });
     }
 

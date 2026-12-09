@@ -18,6 +18,7 @@ public partial class MainWindow
     private long _previewId = -1;
     private DispatcherTimer? _hoverTimer;
     private int _hoverWant = -1;
+    private CursorHider? _gridCursor;
     private bool _playbackReady;
 
     private void SetUpPlayback()
@@ -42,6 +43,7 @@ public partial class MainWindow
         View.HoverChanged += OnHover;
         _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Max(0, _settings.HoverDelayMs)) };
         _hoverTimer.Tick += (_, _) => { _hoverTimer.Stop(); StartPreviewAt(_hoverWant); };
+        _gridCursor = new CursorHider(View, p => _previewId >= 0 && View.HitTest(p) is int i and >= 0 && i < View.Items.Count && View.Items[i].File?.Id == _previewId);
         _playbackReady = true;
         ThreadPool.QueueUserWorkItem(_ => { VideoEngine.Warm(); AudioDevice.Start(); });
     }
@@ -81,6 +83,7 @@ public partial class MainWindow
             return;
         }
         if (View.Items[i].File!.Id == _previewId) return;
+        if (_settings.HoverDelayMs <= 0) { StartPreviewAt(i); return; }      // at once
         _hoverTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(0, _settings.HoverDelayMs));
         _hoverTimer.Start();
     }
@@ -107,6 +110,7 @@ public partial class MainWindow
         _preview.Volume = _settings.Volume;
         _preview.Play(f.Id, f.Path, 0, !_settings.PreviewSound, Math.Max(160, (int)(r.Width * scale)), Math.Max(160, (int)(r.Height * scale)), true, srcPixels: (long)f.W * f.H);
         Ticking(true);
+        _gridCursor?.Poke();
     }
 
     private void StopPreview()
@@ -151,7 +155,7 @@ public partial class MainWindow
         }
         stack.Children.Add(new Border { Style = Ui.S("Track"), Child = modes, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6) });
         stack.Children.Add(Ui.Check("With sound", _settings.PreviewSound, v => { _settings.PreviewSound = v; _settings.Save(); StopPreview(); }));
-        stack.Children.Add(SliderRow("Wait before playing", 0, 1500, _settings.HoverDelayMs, v => $"{v:0} ms", v => { _settings.HoverDelayMs = (int)v; _settings.Save(); }));
+        stack.Children.Add(SliderRow("Wait before playing", 0, 1500, _settings.HoverDelayMs, v => v < 1 ? "none" : $"{v:0} ms", v => { _settings.HoverDelayMs = (int)v; _settings.Save(); }));
 
         stack.Children.Add(Ui.Head("The viewer"));
         stack.Children.Add(Ui.Check("Videos start playing by themselves", _settings.ViewerAutoplay, v => { _settings.ViewerAutoplay = v; _settings.Save(); }));

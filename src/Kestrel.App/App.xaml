@@ -19,20 +19,20 @@
         <SolidColorBrush x:Key="Ok" Color="#52d39a"/>
         <SolidColorBrush x:Key="Warn" Color="#f2b64c"/>
         <SolidColorBrush x:Key="Danger" Color="#f0616d"/>
-        <SolidColorBrush x:Key="Accent" Color="#2fd6b4"/>
+        <SolidColorBrush x:Key="Accent" Color="#ff8e40"/>
         <SolidColorBrush x:Key="OnAccent" Color="#0b0c0f"/>
-        <SolidColorBrush x:Key="SelTint" Color="#1F2FD6B4"/>
+        <SolidColorBrush x:Key="SelTint" Color="#1FFF8E40"/>
         <LinearGradientBrush x:Key="Grad" StartPoint="0,0.5" EndPoint="1,0.5">
-            <GradientStop Color="#b6f05a" Offset="0"/>
-            <GradientStop Color="#2fd6b4" Offset="1"/>
+            <GradientStop Color="#ffc24b" Offset="0"/>
+            <GradientStop Color="#ff5a36" Offset="1"/>
         </LinearGradientBrush>
         <FontFamily x:Key="AppFont">pack://application:,,,/Assets/Fonts/inter/#Inter</FontFamily>
         <FontFamily x:Key="MonoFont">pack://application:,,,/Assets/Fonts/jetbrains-mono/#JetBrains Mono</FontFamily>
         <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
-        <SolidColorBrush x:Key="SelectTint" Color="#1E2FD6B4"/>
-        <SolidColorBrush x:Key="OutlineBrush" Color="#2fd6b4"/>
-        <SolidColorBrush x:Key="BannerFill" Color="#0F2FD6B4"/>
-        <SolidColorBrush x:Key="BannerLine" Color="#422FD6B4"/>
+        <SolidColorBrush x:Key="SelectTint" Color="#1EFF8E40"/>
+        <SolidColorBrush x:Key="OutlineBrush" Color="#ff8e40"/>
+        <SolidColorBrush x:Key="BannerFill" Color="#0FFF8E40"/>
+        <SolidColorBrush x:Key="BannerLine" Color="#42FF8E40"/>
         <sys:Double x:Key="OutlineWidth">2</sys:Double>
         <sys:Double x:Key="Ch">28</sys:Double>
         <sys:Double x:Key="ChSeg">24</sys:Double>

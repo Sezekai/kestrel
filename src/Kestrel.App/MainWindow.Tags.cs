@@ -27,6 +27,8 @@ public partial class MainWindow
         _tags = _scope.Length == 0 ? new() : _db.Tags(_scope);
         _tagsOn = _scope.Length == 0 ? new() : _db.TagsOn(_scope);
         TagsBtnText.Text = _tags.Count > 0 ? $"Tags ({_tags.Count})" : "Tags";
+        foreach (var t in _tags.Where(t => KeyTaken(t.Key.ToUpperInvariant())))
+            Toast($"The tag {t.Name} has the key {t.Key}, which Kestrel now uses itself (X ticks files). Give it another key in Tags.", true);
     }
 
     private IReadOnlyCollection<long>? TagsOf(long file) => _tagsOn.TryGetValue(file, out var l) ? l : null;

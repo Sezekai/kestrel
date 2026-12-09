@@ -51,7 +51,7 @@ Choices the standards leave to each app:
   everything (recognised by its Windows file ID).
 - **No automatic levels:** files in folders called NSFW or Very start with no level, like any other.
 - **No "move everything with a tag" action for now:** filter by a tag, tick all, then cut and paste.
-- **Reserved keys** (tags can't use them): F H I K L M Q R S, 0 and 1, plus G N V.
+- **Reserved keys** (tags can't use them): F H I K L M Q R S X, 0 and 1, plus G N V.
 - **A renamed or moved folder keeps its tags** (and its files theirs), whether renamed in Kestrel or in Explorer, as long as the
   whole folder went together and the new name had no tags of its own.
 - **All's tags stay with a file** wherever it moves under the root; a folder's tags stay with the folder.
@@ -60,6 +60,8 @@ Choices the standards leave to each app:
   play their first 5 s in the grid (changeable), all of it in the viewer.
 - **The viewer** covers the top bar and grid but leaves the bottom bar, so the tag keys stay in sight; H hides that too.
 - **Date taken** is read from JPEG EXIF; files without one go last when sorting by it and are left out when filtering by it.
+- **Kestrel's own colours:** its icon and default accent are amber → vermilion (#ffc24b → #ff5a36), a pair none of
+  the owner's other apps uses.
 - **Fonts** are the suite's 21, converted to TrueType for WPF (the suite ships .woff2 for Electron).
 - **Storage:** SQLite (`kestrel.db`) for files, levels, tags and presets; JSON for settings.
 
