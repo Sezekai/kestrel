@@ -127,7 +127,15 @@ public partial class MainWindow
         reset.Children.Add(row);
 
         var about = Section(stack, "About", "");
-        about.Children.Add(new TextBlock { Text = $"Kestrel {App.Version}", Foreground = (Brush)FindResource("Sec") });
+        var aboutRow = new WrapPanel();
+        aboutRow.Children.Add(new TextBlock { Text = $"Kestrel {App.Version}" + (_update is { } u ? $" · {u.Tag} is out" : ""), Foreground = (Brush)FindResource("Sec"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
+        var check = Ui.Btn("Check for updates", () => _ = CheckForUpdate(quiet: false), null, "Asks GitHub for the latest release");
+        check.Margin = new Thickness(0, 0, 8, 0);
+        aboutRow.Children.Add(check);
+        if (_update is { } up) aboutRow.Children.Add(Ui.Btn($"Download {up.Tag}", () => OpenPath(up.Page), "Primary", "Opens the release page; download the zip and replace the App folder"));
+        aboutRow.Children.Add(Ui.Btn("All releases", () => OpenPath("https://github.com/Sezekai/kestrel/releases"), "Ghost"));
+        about.Children.Add(aboutRow);
+        about.Children.Add(Ui.Note("Kestrel checks for a new version each time it starts. Updating: download the zip, then replace the App folder; your settings, tags and thumbnails stay."));
 
         SettingsHost.Child = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         SettingsHost.Visibility = Visibility.Visible;

@@ -8,7 +8,8 @@ yourself. What it's for and what was decided is in [PRODUCT.md](PRODUCT.md).
 
 1. Download `Kestrel-v<version>-win-x64.zip` from the latest release.
 2. Unzip it into `E:\Pictures`. The program is `E:\Pictures\Kestrel\App\Kestrel.exe`. No install, no admin rights.
-3. **Updating** = replacing the `App` folder with the new one. Your settings, tags and thumbnails are kept.
+3. **Updating** = replacing the `App` folder with the new one. Your settings, tags and thumbnails are kept. Kestrel checks
+   for a new version each time it starts; when there is one, **Update to vX** in the title bar opens its download page.
 
 ## Where things live
 

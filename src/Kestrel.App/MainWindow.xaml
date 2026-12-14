@@ -25,10 +25,13 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,1">
                 <Image Source="Assets/kestrel.png" Width="16" Height="16" Margin="0,0,8,0"/>
                 <TextBlock Text="Kestrel" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock x:Name="VersionText" FontSize="12" Foreground="{DynamicResource Faint}" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="The version you're running"/>
                 <TextBlock Text="  ·  " FontSize="12" Foreground="{DynamicResource Faint}" VerticalAlignment="Center"/>
                 <TextBlock x:Name="ScreenText" Text="Folders" FontSize="12" Foreground="{DynamicResource Faint}" VerticalAlignment="Center"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="UpdateBtn" Visibility="Collapsed" Style="{StaticResource Primary}" Height="22" Padding="10,0" Margin="0,0,10,1" FontSize="12"
+                        VerticalAlignment="Center" Click="OnUpdateClick" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
                 <Border x:Name="JobPill" Visibility="Collapsed" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
                         CornerRadius="12" Height="22" Padding="10,0" Margin="0,0,10,1" VerticalAlignment="Center" Cursor="Hand"
                         shell:WindowChrome.IsHitTestVisibleInChrome="True" MouseLeftButtonUp="OnPillClick">

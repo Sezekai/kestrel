@@ -85,6 +85,8 @@ public partial class MainWindow : Window
         _statusTimer.Start();
         BuildKeys();
         SizeChanged += (_, _) => { if (KeysOpen) { KeysLayer.Visibility = Visibility.Collapsed; ToggleKeys(); } };
+        VersionText.Text = App.Version;
+        Loaded += (_, _) => { if (!App.SelfTest) _ = CheckForUpdate(quiet: true); };
         Loaded += (_, _) => { OnStateChanged(null, EventArgs.Empty); Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OnStateChanged(null, EventArgs.Empty)); OpenRoot(_settings.RootFolder); View.Focus(); };
         SourceInitialized += (_, _) => OnStateChanged(null, EventArgs.Empty);
         LocationChanged += (_, _) => { if (WindowState == WindowState.Maximized) OnStateChanged(null, EventArgs.Empty); };
@@ -666,6 +668,35 @@ public partial class MainWindow : Window
         }
         catch { return new Thickness(7); }
     }
+
+    // ---- a newer version ----
+
+    private Updates.Release? _update;
+
+    /// <summary>Asks GitHub for the latest release. Quiet (at startup) only shows the button when there's a newer one.</summary>
+    private async Task CheckForUpdate(bool quiet)
+    {
+        if (quiet) await Task.Delay(2500);
+        var r = await Updates.Latest();
+        if (r is null) { if (!quiet) Toast("GitHub couldn't be reached to check for a new version. Is the internet on?", true); return; }
+        if (Updates.IsNewer(r))
+        {
+            _update = r;
+            UpdateBtn.Content = $"Update to {r.Tag}";
+            UpdateBtn.ToolTip = $"You have {App.Version}. {r.Tag} is out: this opens its download page.";
+            UpdateBtn.Visibility = Visibility.Visible;
+            AppLog.Info($"{r.Tag} is out (this is {App.Version}).");
+            Toast($"Kestrel {r.Tag} is out. Update in the title bar opens its download page.");
+        }
+        else
+        {
+            UpdateBtn.Visibility = Visibility.Collapsed;
+            if (!quiet) Toast($"You have the latest version ({App.Version}).");
+        }
+        if (SettingsHost.Visibility == Visibility.Visible && ScreenText.Text == "Settings") OpenSettings();
+    }
+
+    private void OnUpdateClick(object s, RoutedEventArgs e) => OpenPath(_update?.Page ?? Updates.ReleasesPage);
 
     private void OnMinimize(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void OnMaximize(object s, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
