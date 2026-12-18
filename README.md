@@ -60,6 +60,7 @@ yourself. What it's for and what was decided is in [PRODUCT.md](PRODUCT.md).
 | + −, Ctrl + wheel | Tile size (in the viewer: zoom) |
 | X, Ctrl+click, Ctrl+Space, Shift | Tick |
 | Ctrl+A | Tick every file shown |
+| Ctrl + arrows | Move while holding Ctrl (for Ctrl+Space), ticking nothing |
 | Ctrl+Tab | Folders / All |
 | R | Shuffle |
 | G, N, V | General, NSFW, Very |

@@ -693,7 +693,7 @@ public partial class MainWindow : Window
             UpdateBtn.Visibility = Visibility.Collapsed;
             if (!quiet) Toast($"You have the latest version ({App.Version}).");
         }
-        if (SettingsHost.Visibility == Visibility.Visible && ScreenText.Text == "Settings") OpenSettings();
+        if (SettingsOpen && _settingsWin!.Title == "Settings") OpenSettings();
     }
 
     private void OnUpdateClick(object s, RoutedEventArgs e) => OpenPath(_update?.Page ?? Updates.ReleasesPage);

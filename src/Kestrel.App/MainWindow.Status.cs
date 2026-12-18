@@ -194,10 +194,10 @@ public partial class MainWindow
             LayGrid.IsChecked = true; await Task.Delay(800); Shot("10-grid");
             LayMasonry.IsChecked = true;
             ToggleKeys(); await Task.Delay(500); Shot("11-keys"); ToggleKeys();
-            OpenSettings(); await Task.Delay(1500); Shot("12-settings"); CloseSettings();
-            OpenLook(); await Task.Delay(1500); Shot("13-look");
+            OpenSettings(); await Task.Delay(1500); Shot("12-settings", _settingsWin); CloseSettings(); await Task.Delay(300);
+            OpenLook(); await Task.Delay(1500); Shot("13-look", _settingsWin);
             _looks.Current = new Theme { Background = new(Looks.Backgrounds["indigo"].Colours) }; _looks.Current.Accent.Stops = new() { "#2fe0c0", "#9b86ff" }; _looks.Current.Font.Family = "Geist";
-            LookChanged(rebuild: true); await Task.Delay(1200); Shot("14-look-indigo");
+            LookChanged(rebuild: true); await Task.Delay(1200); Shot("14-look-indigo", _settingsWin); Shot("14b-main-indigo");
             _looks.Current = new Theme(); LookChanged(rebuild: true); CloseSettings();
             ShowLog(); await Task.Delay(400); Shot("15-log"); HideLog();
             if (AppLog.All.Any(l => l.Level == AppLog.Level.Error)) { code = 2; AppLog.Info("Self-test: the log has errors."); }
@@ -211,16 +211,17 @@ public partial class MainWindow
         return code;      // the app closes the window and ends with this code
     }
 
-    private void Shot(string name)
+    private void Shot(string name, Window? win = null)
     {
         try
         {
             if (App.ShotsDir is not { } dir) return;
+            var w = win ?? this;
             Directory.CreateDirectory(dir);
-            UpdateLayout();
-            var dpi = VisualTreeHelper.GetDpi(this);
-            var rtb = new RenderTargetBitmap((int)(ActualWidth * dpi.DpiScaleX), (int)(ActualHeight * dpi.DpiScaleY), 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
-            rtb.Render(this);
+            w.UpdateLayout();
+            var dpi = VisualTreeHelper.GetDpi(w);
+            var rtb = new RenderTargetBitmap((int)(w.ActualWidth * dpi.DpiScaleX), (int)(w.ActualHeight * dpi.DpiScaleY), 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+            rtb.Render(w);
             var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
             using var fs = File.Create(Path.Combine(dir, name + ".png"));
             enc.Save(fs);

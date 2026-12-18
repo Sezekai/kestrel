@@ -132,8 +132,6 @@
                 <StackPanel x:Name="EmptyButtons" Orientation="Horizontal" HorizontalAlignment="Center"/>
             </StackPanel>
 
-            <!-- Settings, over the work area -->
-            <Border x:Name="SettingsHost" Visibility="Collapsed" Background="{DynamicResource Ground}"/>
 
             <!-- Log drawer -->
             <Border x:Name="LogDrawer" VerticalAlignment="Bottom" Height="220" Visibility="Collapsed" Background="{DynamicResource Panel}"

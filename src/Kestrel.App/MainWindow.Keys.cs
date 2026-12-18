@@ -42,6 +42,7 @@ public partial class MainWindow
             ("X  ·  Ctrl+click  ·  Ctrl+Space", "Tick or untick"),
             ("Shift+click  ·  Shift+arrows", "Tick a run of tiles"),
             ("Ctrl+A", "Tick every file shown"),
+            ("Ctrl + arrows", "Move while holding Ctrl (for Ctrl+Space), ticking nothing"),
             ("R", "Shuffle (sort at random)"),
         }),
         ("Tags", new[]
@@ -129,7 +130,7 @@ public partial class MainWindow
     {
         if (KeysOpen) { ToggleKeys(); return; }
         if (ViewerOpen) { CloseViewer(); return; }
-        if (SettingsHost.Visibility == Visibility.Visible) { CloseSettings(); return; }
+        if (SettingsOpen) { CloseSettings(); return; }
         OnBack(null, null);
     }
 
@@ -152,7 +153,7 @@ public partial class MainWindow
             return;
         }
 
-        bool settingsOpen = SettingsHost.Visibility == Visibility.Visible;
+        bool settingsOpen = false;      // Settings has a window of its own now
         if (key == Key.Escape && !ViewerOpen)
         {
             e.Handled = true;
@@ -172,7 +173,7 @@ public partial class MainWindow
                 case Key.K: ToggleKeys(); e.Handled = true; return;
                 case Key.F or Key.F11: ToggleFullScreen(); e.Handled = true; return;
                 case Key.L: ToggleLog(); e.Handled = true; return;
-                case Key.S: if (settingsOpen) CloseSettings(); else { if (ViewerOpen) CloseViewer(); OpenSettings(); } e.Handled = true; return;
+                case Key.S: OpenSettings(); e.Handled = true; return;
             }
         }
         if (settingsOpen) return;
@@ -205,6 +206,8 @@ public partial class MainWindow
                 if (!_ticked.Remove(vf.Id)) _ticked.Add(vf.Id);
                 TicksChanged(); ViewerChanged(); e.Handled = true; return;
             }
+            if (mods == ModifierKeys.Control && key is Key.Left or Key.Right && ViewerOpen)
+            { ViewerGo(_vIndex + (key == Key.Left ? -1 : 1)); e.Handled = true; return; }
             if (ViewerKey(key, mods)) { e.Handled = true; return; }
             if (mods == ModifierKeys.None && TagKey(key)) { e.Handled = true; return; }
             return;
@@ -223,6 +226,15 @@ public partial class MainWindow
             {
                 case Key.A: TickAll(); e.Handled = true; return;
                 case Key.Space: if (View.SelectedIndex >= 0) Tick(View.SelectedIndex); e.Handled = true; return;
+                // Ctrl held (as for Ctrl+Space): the arrows still move, without ticking anything
+                case Key.Left: { int s0 = View.SelectedIndex; Move(s0 < 0 ? 0 : View.Neighbour(s0, -1, 0)); e.Handled = true; return; }
+                case Key.Right: { int s0 = View.SelectedIndex; Move(s0 < 0 ? 0 : View.Neighbour(s0, 1, 0)); e.Handled = true; return; }
+                case Key.Up: { int s0 = View.SelectedIndex; Move(s0 < 0 ? 0 : View.Neighbour(s0, 0, -1)); e.Handled = true; return; }
+                case Key.Down: { int s0 = View.SelectedIndex; Move(s0 < 0 ? 0 : View.Neighbour(s0, 0, 1)); e.Handled = true; return; }
+                case Key.Home: Move(0); e.Handled = true; return;
+                case Key.End: Move(View.Items.Count - 1); e.Handled = true; return;
+                case Key.PageUp: { int s0 = View.SelectedIndex; Move(s0 < 0 ? 0 : View.PageJump(s0, -1)); e.Handled = true; return; }
+                case Key.PageDown: { int s0 = View.SelectedIndex; Move(s0 < 0 ? 0 : View.PageJump(s0, 1)); e.Handled = true; return; }
                 case Key.Tab: (SecAll.IsChecked == true ? SecFolders : SecAll).IsChecked = true; e.Handled = true; return;
                 case Key.OemPlus or Key.Add: Resize(1.12); e.Handled = true; return;
                 case Key.OemMinus or Key.Subtract: Resize(1 / 1.12); e.Handled = true; return;

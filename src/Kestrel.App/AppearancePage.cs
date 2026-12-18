@@ -22,7 +22,6 @@ public partial class MainWindow
 
     private void OpenLook()
     {
-        if (ViewerOpen) CloseViewer();
         var grid = new Grid { Margin = new Thickness(12) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -33,9 +32,7 @@ public partial class MainWindow
         var right = new ScrollViewer { Content = _lookRight, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Grid.SetColumn(right, 1);
         grid.Children.Add(right);
-        SettingsHost.Child = grid;
-        SettingsHost.Visibility = Visibility.Visible;
-        ScreenText.Text = "Look";
+        ShowSettingsWindow("Look", grid);
         BuildLookLeft();
         BuildLookRight();
     }
@@ -67,7 +64,7 @@ public partial class MainWindow
         void B(string label, Action a, string tip) { var b = Ui.Btn(label, a, null, tip); b.Margin = new Thickness(0, 0, 6, 6); row.Children.Add(b); }
         B("Save as theme…", () =>
         {
-            string? name = Ui.Ask(this, "Save as theme", "A name for this look.", "My theme", "Save", n => n.Length == 0 ? "Give it a name." : _looks.Saved.Any(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase)) ? "There's already a theme with that name." : null);
+            string? name = Ui.Ask(DialogOwner, "Save as theme", "A name for this look.", "My theme", "Save", n => n.Length == 0 ? "Give it a name." : _looks.Saved.Any(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase)) ? "There's already a theme with that name." : null);
             if (name is null) return;
             var t = Cur.Copy(); t.Name = name;
             _looks.Saved.Add(t); _looks.Active = name; Cur.Name = name;
@@ -108,7 +105,7 @@ public partial class MainWindow
             if (edited && !builtIn) A("Update", () => { var c = Cur.Copy(); c.Name = name; _looks.Saved[_looks.Saved.IndexOf(t)] = c; Looks.Save(_looks); BuildLookLeft(); }, "Save the changes into this theme");
             A("Rename", () =>
             {
-                string? n = Ui.Ask(this, "Rename theme", "A new name.", name, "Rename", x => x.Length == 0 ? "Give it a name." : _looks.Saved.Any(o => o != t && string.Equals(o.Name, x, StringComparison.OrdinalIgnoreCase)) ? "That name is taken." : null);
+                string? n = Ui.Ask(DialogOwner, "Rename theme", "A new name.", name, "Rename", x => x.Length == 0 ? "Give it a name." : _looks.Saved.Any(o => o != t && string.Equals(o.Name, x, StringComparison.OrdinalIgnoreCase)) ? "That name is taken." : null);
                 if (n is null) return;
                 if (active) { _looks.Active = n; Cur.Name = n; }
                 t.Name = n; Looks.Save(_looks); BuildLookLeft();
@@ -131,7 +128,7 @@ public partial class MainWindow
     private void ImportTheme()
     {
         var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Themes (*.theme.json;*.json)|*.theme.json;*.json", Title = "Import a theme" };
-        if (dlg.ShowDialog(this) != true) return;
+        if (dlg.ShowDialog(DialogOwner) != true) return;
         try
         {
             var t = Looks.FromFile(File.ReadAllText(dlg.FileName));
@@ -147,7 +144,7 @@ public partial class MainWindow
     private void ExportTheme(Theme t)
     {
         var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "Theme (*.theme.json)|*.theme.json", FileName = (t.Name.Length > 0 ? t.Name : "Kestrel") + ".theme.json", Title = "Export the theme" };
-        if (dlg.ShowDialog(this) != true) return;
+        if (dlg.ShowDialog(DialogOwner) != true) return;
         try { File.WriteAllText(dlg.FileName, Looks.ToFile(t)); Toast("Exported. Import it in any of your apps."); }
         catch (Exception e) { Toast("Couldn't save it: " + e.Message, true); }
     }
@@ -398,12 +395,12 @@ public partial class MainWindow
     private void AddFont()
     {
         var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Fonts (*.ttf;*.otf)|*.ttf;*.otf", Multiselect = true, Title = "Choose a font's files (every weight)" };
-        if (dlg.ShowDialog(this) != true || dlg.FileNames.Length == 0) return;
+        if (dlg.ShowDialog(DialogOwner) != true || dlg.FileNames.Length == 0) return;
         string guess;
         try { guess = new GlyphTypeface(new Uri(dlg.FileNames[0])).FamilyNames.Values.FirstOrDefault() ?? ""; }
         catch { guess = ""; }
         if (guess.Length == 0) guess = System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(dlg.FileNames[0]), @"[-_ ]?(Regular|Bold|SemiBold|Medium|Light|Italic|\d{3}).*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        string? name = Ui.Ask(this, "Add font", "The font's name, as it should be listed.", guess, "Add", n => n.Length == 0 ? "Give it a name." : null);
+        string? name = Ui.Ask(DialogOwner, "Add font", "The font's name, as it should be listed.", guess, "Add", n => n.Length == 0 ? "Give it a name." : null);
         if (name is null) return;
         try
         {

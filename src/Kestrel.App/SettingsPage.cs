@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using Kestrel.Core;
 using Kestrel.Data;
@@ -12,15 +13,82 @@ public partial class MainWindow
 {
     private JobProgress? _moveJob;
 
-    private void OnSettings(object s, RoutedEventArgs e) { if (SettingsHost.Visibility == Visibility.Visible) CloseSettings(); else OpenSettings(); }
+    private void OnSettings(object s, RoutedEventArgs e) { if (SettingsOpen && _settingsWin!.Title == "Settings") CloseSettings(); else OpenSettings(); }
 
-    private void CloseSettings() { SettingsHost.Visibility = Visibility.Collapsed; SettingsHost.Child = null; ScreenText.Text = _place.Section == "All" ? "All" : "Folders"; View.Focus(); }
+    // ---- Settings (and Look) open in a window of their own over Kestrel's ----
+
+    private Window? _settingsWin;
+    private readonly Border SettingsHost = new();
+    private TextBlock? _settingsTitle;
+
+    public bool SettingsOpen => _settingsWin is { IsVisible: true };
+
+    /// <summary>Where dialogs open: over the Settings window while it's open, else over Kestrel.</summary>
+    private Window DialogOwner => SettingsOpen ? _settingsWin! : this;
+
+    private void ShowSettingsWindow(string title, UIElement content)
+    {
+        if (_settingsWin is null)
+        {
+            var w = new Window
+            {
+                Owner = this, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                WindowStyle = WindowStyle.SingleBorderWindow, ResizeMode = ResizeMode.CanResize, UseLayoutRounding = true,
+                MinWidth = 720, MinHeight = 480, Icon = Icon,
+            };
+            w.SetResourceReference(BackgroundProperty, "Ground");
+            w.SetResourceReference(FontFamilyProperty, "AppFont");
+            w.SetResourceReference(FontSizeProperty, "BaseSize");
+            w.SetResourceReference(TextElement.ForegroundProperty, "Text");
+            System.Windows.Shell.WindowChrome.SetWindowChrome(w, new System.Windows.Shell.WindowChrome { CaptionHeight = 34, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0, 0, 0, 1), UseAeroCaptionButtons = false });
+            var root = new DockPanel();
+            var bar = new DockPanel { Height = 34 };
+            bar.SetResourceReference(BackgroundProperty, "Ground");
+            var close = new Button { Content = "\uE8BB", Style = (Style)FindResource("CaptionClose"), ToolTip = "Close (Esc)" };
+            System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(close, true);
+            close.Click += (_, _) => w.Close();
+            DockPanel.SetDock(close, Dock.Right); bar.Children.Add(close);
+            var name = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            name.Children.Add(new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/kestrel.png")), Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0) });
+            name.Children.Add(new TextBlock { Text = "Kestrel", FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            name.Children.Add(new TextBlock { Text = "  ·  ", FontSize = 12, Foreground = (Brush)FindResource("Faint"), VerticalAlignment = VerticalAlignment.Center });
+            _settingsTitle = new TextBlock { FontSize = 12, Foreground = (Brush)FindResource("Faint"), VerticalAlignment = VerticalAlignment.Center };
+            name.Children.Add(_settingsTitle);
+            bar.Children.Add(name);
+            var line = new Border { Height = 1 };
+            line.SetResourceReference(Border.BackgroundProperty, "Line");
+            DockPanel.SetDock(bar, Dock.Top); DockPanel.SetDock(line, Dock.Top);
+            root.Children.Add(bar); root.Children.Add(line);
+            root.Children.Add(SettingsHost);
+            w.Content = root;
+            w.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Escape && !(System.Windows.Input.Keyboard.FocusedElement is TextBox { IsReadOnly: false } && e.OriginalSource is TextBox)) { w.Close(); e.Handled = true; }
+                else if (e.Key == System.Windows.Input.Key.Escape) { System.Windows.Input.Keyboard.Focus(SettingsHost); SettingsHost.Focusable = true; SettingsHost.Focus(); e.Handled = true; }
+            };
+            w.Closed += (_, _) => { _settingsWin = null; SettingsHost.Child = null; if (root.Children.Contains(SettingsHost)) root.Children.Remove(SettingsHost); Activate(); View.Focus(); };
+            _settingsWin = w;
+        }
+        // a comfortable size inside Kestrel's window
+        if (!_settingsWin.IsVisible)
+        {
+            _settingsWin.Width = Math.Clamp(ActualWidth * 0.72, 760, 1200);
+            _settingsWin.Height = Math.Clamp(ActualHeight * 0.86, 520, 1000);
+        }
+        _settingsWin.Title = title;
+        _settingsTitle!.Text = title;
+        SettingsHost.Child = content;
+        if (!_settingsWin.IsVisible) _settingsWin.Show();
+        _settingsWin.Activate();
+    }
+
+    private void CloseSettings() { _settingsWin?.Close(); }
 
     private void OpenSettings()
     {
         var stack = new StackPanel { Margin = new Thickness(24, 18, 24, 24), MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left };
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-        var close = new Button { Content = "Close", Style = (Style)FindResource("Ghost") };
+        var close = new Button { Content = "Close", Style = (Style)FindResource("Ghost"), ToolTip = "Esc" };
         close.Click += (_, _) => CloseSettings();
         DockPanel.SetDock(close, Dock.Right); head.Children.Add(close);
         head.Children.Add(new TextBlock { Text = "Settings", FontSize = 15, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
@@ -42,7 +110,7 @@ public partial class MainWindow
 
         // look and playback live in their own places
         var lookRow = new WrapPanel();
-        var lookBtn = Ui.Btn("Look: colours, font and shape…", () => { CloseSettings(); OpenLook(); }); lookBtn.Margin = new Thickness(0, 0, 8, 0);
+        var lookBtn = Ui.Btn("Look: colours, font and shape…", OpenLook); lookBtn.Margin = new Thickness(0, 0, 8, 0);
         lookRow.Children.Add(lookBtn);
         lookRow.Children.Add(Ui.Btn("GIF and video playback… (Q)", () => { CloseSettings(); OpenQuick(); }));
         Section(stack, "Look and playback", "").Children.Add(lookRow);
@@ -94,7 +162,7 @@ public partial class MainWindow
         }
         var addPreset = Ui.Btn("New preset…", () =>
         {
-            string? n = Ui.Ask(this, "New tag preset", "Its name. Then set its key and colour in the list.", "", "Add", x => x.Length == 0 ? "Give it a name." : null);
+            string? n = Ui.Ask(DialogOwner, "New tag preset", "Its name. Then set its key and colour in the list.", "", "Add", x => x.Length == 0 ? "Give it a name." : null);
             if (n is null) return;
             string k = "ABCDEJOPTUWXYZ23456789".Select(c => c.ToString()).FirstOrDefault(c => !_db.Presets().Any(p => p.Key == c)) ?? "A";
             _db.AddPreset(n, k, Looks.Category[_db.Presets().Count % Looks.Category.Length]);
@@ -137,9 +205,7 @@ public partial class MainWindow
         about.Children.Add(aboutRow);
         about.Children.Add(Ui.Note("Kestrel checks for a new version each time it starts. Updating: download the zip, then replace the App folder; your settings, tags and thumbnails stay."));
 
-        SettingsHost.Child = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        SettingsHost.Visibility = Visibility.Visible;
-        ScreenText.Text = "Settings";
+        ShowSettingsWindow("Settings", new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
     }
 
     private void ClearCache()
@@ -150,7 +216,7 @@ public partial class MainWindow
         foreach (var f in _files.Values) f.Thumb = 0;
         _thumbs.Add(_files.Values);
         Toast($"Thumbnails cleared ({Human.Size(freed)}). They're being made again.");
-        if (SettingsHost.Visibility == Visibility.Visible) OpenSettings();
+        if (SettingsOpen && _settingsWin!.Title == "Settings") OpenSettings();
     }
 
     private StackPanel Section(StackPanel parent, string title, string note)
@@ -229,7 +295,7 @@ public partial class MainWindow
     }
 
     /// <summary>An in-app dialog: a title, a sentence, and the action on the right. Enter confirms; Esc cancels.</summary>
-    private bool Confirm(string title, string text, string action, bool danger = true) => Dialog.Ask(this, title, text, action, danger);
+    private bool Confirm(string title, string text, string action, bool danger = true) => Dialog.Ask(DialogOwner, title, text, action, danger);
 
     // ---- moving the thumbnail cache ----
 
@@ -237,7 +303,7 @@ public partial class MainWindow
     {
         if (_moveJob is { Finished: false }) { Toast("The cache is already being moved."); return; }
         var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Choose where the thumbnail cache goes" };
-        if (dlg.ShowDialog(this) != true) return;
+        if (dlg.ShowDialog(DialogOwner) != true) return;
         string fromRoot = _settings.CacheDir, toRoot = dlg.FolderName;
         if (string.Equals(Path.GetFullPath(fromRoot).TrimEnd('\\'), Path.GetFullPath(toRoot).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
         string from = _cache.Dir, to = Path.Combine(toRoot, "thumbs");
@@ -270,7 +336,7 @@ public partial class MainWindow
             try { Directory.Delete(from, true); } catch (Exception e) { AppLog.Warn("The old thumbnail cache couldn't all be deleted: " + e.Message); }
             Toast($"The thumbnail cache is now in {toRoot} ({Human.Size(t.Result)}).");
             AppLog.Info($"Thumbnail cache moved from {fromRoot} to {toRoot}.");
-            if (SettingsHost.Visibility == Visibility.Visible) OpenSettings();
+            if (SettingsOpen && _settingsWin!.Title == "Settings") OpenSettings();
         }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 }
