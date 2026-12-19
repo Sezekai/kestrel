@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Kestrel.Core;
 using Kestrel.Data;
+using Kestrel.App.Phone;
 
 namespace Kestrel.App;
 
@@ -189,6 +190,13 @@ public partial class MainWindow
                 Shot("07-after-file-ops");
             }
 
+            // the phone app's server, as a phone would use it
+            if (_place.Section == "Folders") { int pc = await PhoneSelfTest(); if (pc != 0) code = pc; }
+
+            // the Move to… picker
+            _ = Dispatcher.BeginInvoke(async () => { await Task.Delay(1500); Shot("07b-move-to", _destPicker); _destPicker?.Close(); });
+            PickDestination(true, 3);
+
             SecAll.IsChecked = true; await Task.Delay(2500); Shot("08-all");
             LayRows.IsChecked = true; await Task.Delay(800); Shot("09-rows");
             LayGrid.IsChecked = true; await Task.Delay(800); Shot("10-grid");
@@ -209,6 +217,123 @@ public partial class MainWindow
         }
         catch (Exception e) { AppLog.Error("Self-test failed: " + e); code = 1; }
         return code;      // the app closes the window and ends with this code
+    }
+
+    /// <summary>Pairs like a phone, then lists, tags, sets a level, fetches pictures, copies a file out to another folder and
+    /// makes a folder, all over HTTP. Returns 0, or 11 when something didn't work.</summary>
+    private async Task<int> PhoneSelfTest()
+    {
+        int code = 0;
+        void Bad(string why) { code = 11; AppLog.Info("Self-test (phone): " + why); }
+        for (int i = 0; i < 20 && _phone is not { Running: true }; i++) await Task.Delay(250);
+        if (_phone is not { Running: true }) { Bad("the phone server didn't start: " + _phone?.Error); return code; }
+        using var http = new System.Net.Http.HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_phone.Port}"), Timeout = TimeSpan.FromSeconds(30) };
+        var json = PhoneServer.Json;
+        async Task<System.Text.Json.JsonElement> Post(string path, object body)
+        {
+            var res = await http.PostAsync(path, new System.Net.Http.StringContent(System.Text.Json.JsonSerializer.Serialize(body, json), System.Text.Encoding.UTF8, "application/json"));
+            string text = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode) Bad($"{path} answered {(int)res.StatusCode}: {text}");
+            return System.Text.Json.JsonDocument.Parse(text.Length == 0 ? "{}" : text).RootElement;
+        }
+        async Task<System.Text.Json.JsonElement> Get(string path)
+        {
+            var res = await http.GetAsync(path);
+            string text = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode) Bad($"{path} answered {(int)res.StatusCode}: {text}");
+            return System.Text.Json.JsonDocument.Parse(text.Length == 0 ? "{}" : text).RootElement;
+        }
+        try
+        {
+            // nobody gets in without pairing
+            var no = await http.GetAsync("/api/state");
+            if ((int)no.StatusCode != 401) Bad($"an unpaired call got {(int)no.StatusCode}, not 401");
+            var hello = await Get("/api/hello");
+            if (hello.GetProperty("app").GetString() != "kestrel") Bad("hello didn't say kestrel");
+            string pairCode = Phones.NewCode();
+            var wrong = await http.PostAsync("/api/pair", new System.Net.Http.StringContent("{\"code\":\"000000x\",\"device\":\"Test\"}", System.Text.Encoding.UTF8, "application/json"));
+            if ((int)wrong.StatusCode != 403) Bad("a wrong code was accepted");
+            var pair = await Post("/api/pair", new { code = pairCode, device = "Self-test phone" });
+            string token = pair.GetProperty("token").GetString() ?? "";
+            http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            var state = await Get("/api/state");
+            AppLog.Info($"Self-test (phone): state gen {state.GetProperty("gen").GetInt64()}, {state.GetProperty("files").GetInt64()} files.");
+
+            // the folder the PC is in
+            string folder = _place.Folder;
+            var list = await Post("/api/list", new { section = "Folders", folder });
+            var ids = list.GetProperty("files").EnumerateArray().Select(f => f.GetProperty("id").GetInt64()).ToList();
+            if (ids.Count != PlaceFiles().Count) Bad($"the list had {ids.Count} files, not {PlaceFiles().Count}");
+            if (ids.Count == 0) return code;
+            long id = ids[0];
+            var sorted = await Post("/api/list", new { section = "Folders", folder, query = new { sort = "Size", reverse = true, kinds = new[] { 0 } } });
+            var sizes = sorted.GetProperty("files").EnumerateArray().Select(f => f.GetProperty("size").GetInt64()).ToList();
+            if (sizes.Zip(sizes.Skip(1)).Any(p => p.First < p.Second)) Bad("sorting by size, largest first, wasn't in order");
+            var allList = await Post("/api/list", new { section = "All" });
+            if (allList.GetProperty("files").GetArrayLength() != _files.Count) Bad("All didn't list every file");
+
+            // a level and a new tag
+            await Post("/api/level", new { ids = new[] { id }, level = 2 });
+            if (_files[id].Level != 2) Bad("the level didn't reach the PC");
+            await Post("/api/tags", new { scope = folder, name = "From phone", key = "P", colour = "#5aa8ff" });
+            var tags = await Get("/api/tags?scope=" + Uri.EscapeDataString(folder));
+            var tagEl = tags.GetProperty("tags").EnumerateArray().FirstOrDefault(t => t.GetProperty("name").GetString() == "From phone");
+            if (tagEl.ValueKind != System.Text.Json.JsonValueKind.Object) Bad("the new tag wasn't there");
+            else
+            {
+                long tag = tagEl.GetProperty("id").GetInt64();
+                await Post("/api/tag", new { ids = ids.Take(2), tag, on = true });
+                if (!(_db.TagsOn(folder).TryGetValue(id, out var tl) && tl.Contains(tag))) Bad("tagging from the phone didn't save");
+                if (!_tags.Any(t => t.Id == tag)) Bad("the PC didn't show the phone's new tag");
+            }
+            var dup = await http.PostAsync("/api/tags", new System.Net.Http.StringContent(System.Text.Json.JsonSerializer.Serialize(new { scope = folder, name = "Again", key = "X" }, json), System.Text.Encoding.UTF8, "application/json"));
+            if (dup.IsSuccessStatusCode) Bad("a tag with one of Kestrel's own keys was allowed");
+
+            // pictures: thumbnail, the phone-sized picture, part of the original
+            var th = await http.GetAsync($"/api/thumb/{id}");
+            var thBytes = await th.Content.ReadAsByteArrayAsync();
+            if (!th.IsSuccessStatusCode || thBytes.Length < 100) Bad($"the thumbnail came back {(int)th.StatusCode}, {thBytes.Length} bytes");
+            var img = _files.Values.FirstOrDefault(f => f.Folder == folder && f.Kind == MediaKind.Image) ?? _files[id];
+            var view = await http.GetAsync($"/api/view/{img.Id}?max=800");
+            if (!view.IsSuccessStatusCode || (await view.Content.ReadAsByteArrayAsync()).Length < 100) Bad("the viewer picture didn't come");
+            var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"/api/raw/{id}");
+            req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 99);
+            var part = await http.SendAsync(req);
+            if ((int)part.StatusCode != 206 || (await part.Content.ReadAsByteArrayAsync()).Length != 100) Bad($"a range of the original came back {(int)part.StatusCode}");
+
+            // copy a file out to a folder outside Kestrel's, the way the phone's Copy to… does
+            string dest = Path.Combine(Path.GetTempPath(), "kestrel-phone-dest");
+            Directory.CreateDirectory(dest);
+            var browse = await Get("/api/browse?path=" + Uri.EscapeDataString(Path.GetTempPath()));
+            if (!browse.GetProperty("folders").EnumerateArray().Any(f => f.GetProperty("name").GetString() == "kestrel-phone-dest")) Bad("browsing the PC didn't show the folder");
+            var drives = await Get("/api/browse");
+            if (drives.GetProperty("folders").GetArrayLength() == 0) Bad("browsing showed no drives");
+            var check = await Post("/api/transfer/check", new { ids = new[] { id }, dest });
+            if (check.GetProperty("clashes").GetArrayLength() != 0) Bad("a clash was found in an empty folder");
+            await Post("/api/transfer", new { ids = new[] { id }, dest, move = false, clash = "keepBoth" });
+            for (int i = 0; i < 40 && _opJob is { Finished: false }; i++) await Task.Delay(250);
+            await Task.Delay(500);
+            if (!File.Exists(Path.Combine(dest, _files[id].Name))) Bad("Copy to… from the phone didn't copy the file");
+            if (!_settings.RecentFolders.Any(f => string.Equals(f.TrimEnd('\\'), dest.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) Bad("the folder wasn't remembered as recent");
+            await Post("/api/destinations/pin", new { path = dest, pinned = true });
+            if (!IsPinned(dest)) Bad("pinning didn't stick");
+            var check2 = await Post("/api/transfer/check", new { ids = new[] { id }, dest });
+            if (check2.GetProperty("clashes").GetArrayLength() != 1) Bad("the clash wasn't found");
+
+            // a new folder
+            var made = await Post("/api/folders/new", new { path = folder, name = "Made on the phone" });
+            if (!Directory.Exists(Path.Combine(folder, "Made on the phone"))) Bad("the new folder wasn't made");
+            var log = await Get("/api/oplog");
+            if (log.GetArrayLength() == 0) Bad("the file log was empty");
+            var devices = await Get("/api/devices");
+            if (devices.GetArrayLength() != 1) Bad("the phone wasn't listed as paired");
+            await Task.Delay(1500);
+            ShowPlace(_place, true);
+            Shot("07a-after-phone");
+            AppLog.Info(code == 0 ? "Self-test (phone): pairing, lists, sorting, tags, levels, pictures, Copy to…, pins and new folders all worked." : "Self-test (phone): something didn't work (above).");
+        }
+        catch (Exception e) { Bad("it stopped: " + e.Message); }
+        return code;
     }
 
     private void Shot(string name, Window? win = null)

@@ -27,12 +27,14 @@ public partial class MainWindow
         DeleteFiles(files);
     }
 
-    private void DeleteFiles(List<FileRec> files)
+    /// <summary>Sends files to the Recycle Bin. Returns why it couldn't start, or null.</summary>
+    private string? DeleteFiles(List<FileRec> files, string? who = null)
     {
-        if (_opJob is { Finished: false }) { Toast("Wait for the file operation that's running to finish."); return; }
+        if (_opJob is { Finished: false }) { const string busy = "Wait for the file operation that's running to finish."; if (who is null) Toast(busy); return busy; }
         var job = _opJob = new JobProgress(files.Count == 1 ? "Deleting" : $"Deleting {files.Count:N0} files", files.Count);
         job.Current = files.Count == 1 ? files[0].Name : $"{files[0].Name} and {files.Count - 1:N0} more";
         // gone from the grid (and the viewer moves on) at once; anything Windows keeps comes back
+        _lastOpError = null;
         ForgetFiles(files);
         if (ViewerOpen) ViewerFilesChanged();
         ShowPlace(_place, true);
@@ -46,11 +48,19 @@ public partial class MainWindow
                 if (kept.Contains(p)) { var err = left.First(l => string.Equals(l.path, p, StringComparison.OrdinalIgnoreCase)).error; AppLog.Error($"{p} wasn't deleted: {err}."); OpLog.Write("Not deleted", p, null, err); }
                 else OpLog.Write("Deleted (Recycle Bin)", p);
             int gone = paths.Count - kept.Count;
-            if (gone > 0) Toast(gone == 1 && files.Count == 1 ? $"Sent {files[0].Name} to the Recycle Bin." : $"Sent {gone:N0} files to the Recycle Bin.");
-            if (kept.Count > 0) Toast(kept.Count == 1 ? $"Not deleted: {Path.GetFileName(left[0].path)}: {left[0].error}" : $"{kept.Count:N0} files weren't deleted, so they're back. The log (L) says why.", true);
+            if (gone > 0) Toast((who is null ? "" : who + ": ") + (gone == 1 && files.Count == 1 ? $"Sent {files[0].Name} to the Recycle Bin." : $"Sent {gone:N0} files to the Recycle Bin."));
+            if (kept.Count > 0)
+            {
+                _lastOpError = kept.Count == 1 ? $"Not deleted: {Path.GetFileName(left[0].path)}: {left[0].error}" : $"{kept.Count:N0} files weren't deleted, so they're back. The log says why.";
+                Toast(_lastOpError, true);
+            }
             Rescan(files.Select(f => (f.Folder, false)).Distinct().ToList(), force: kept.Count > 0);
         });
+        return null;
     }
+
+    /// <summary>The last file operation's problem, for the phone (cleared when the next one starts).</summary>
+    private string? _lastOpError;
 
     /// <summary>Takes files out of what's shown at once (the next scan tidies the database and thumbnails).</summary>
     private void ForgetFiles(List<FileRec> files)
@@ -63,6 +73,7 @@ public partial class MainWindow
             _tagsOn.Remove(f.Id);
             _cache.Delete(f.Id); _images.Forget(f.Id); _thumbs.Forget(f.Id);
         }
+        Bump();
     }
 
     private List<(string, bool)>? _opScopes;
@@ -146,20 +157,20 @@ public partial class MainWindow
     {
         var files = ActionTargets();
         if (files.Count == 0) { Toast($"Choose or tick the files to {(move ? "move" : "copy")} first."); return; }
-        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = move ? "Move to which folder?" : "Copy to which folder?" };
-        if (Directory.Exists(_place.Folder)) dlg.InitialDirectory = _place.Folder;
-        else if (Directory.Exists(_root)) dlg.InitialDirectory = _root;
-        if (dlg.ShowDialog(this) != true) return;
-        TransferFiles(files.Select(f => f.Path).ToList(), dlg.FolderName, move, null);
+        string? dest = PickDestination(move, files.Count);
+        if (dest is null) return;
+        TransferFiles(files.Select(f => f.Path).ToList(), dest, move, null);
     }
 
-    /// <summary>Copies or moves files into a folder, asking first about any name already in use there.</summary>
-    private void TransferFiles(List<string> sources, string folder, bool move, Action? after)
+    /// <summary>Copies or moves files into a folder, asking first about any name already in use there (unless
+    /// <paramref name="clashForAll"/> already says what to do, as it does from the phone). Returns why it couldn't start, or null.</summary>
+    private string? TransferFiles(List<string> sources, string folder, bool move, Action? after, Clash? clashForAll = null, string? who = null)
     {
-        if (_opJob is { Finished: false }) { Toast("Wait for the file operation that's running to finish."); return; }
+        if (_opJob is { Finished: false }) { const string busy = "Wait for the file operation that's running to finish."; if (who is null) Toast(busy); return busy; }
+        if (!Directory.Exists(folder)) { string gone = $"{folder} isn't there any more."; if (who is null) Toast(gone, true); return gone; }
         // name clashes are settled before anything starts
         var plan = new List<(string src, Clash clash)>();
-        Clash? forAll = null;
+        Clash? forAll = clashForAll;
         var clashes = sources.Where(s => File.Exists(Path.Combine(folder, Path.GetFileName(s))) && !string.Equals(Path.GetDirectoryName(s), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int left = clashes.Count;
         foreach (var s in sources)
@@ -170,12 +181,14 @@ public partial class MainWindow
             var (pick, all) = Dialog.Choose(this, $"{Path.GetFileName(s)} is already in {Path.GetFileName(folder.TrimEnd('\\'))}",
                 "Keep both adds a number to the new one's name. Replace sends the one that's there to the Recycle Bin first.",
                 new[] { "Keep both", "Skip", "Replace" }, left > 0);
-            if (pick < 0) { Toast(move ? "Nothing was moved." : "Nothing was copied."); return; }
+            if (pick < 0) { Toast(move ? "Nothing was moved." : "Nothing was copied."); return null; }
             var choice = (Clash)pick;
             if (all) forAll = choice;
             plan.Add((s, choice));
         }
         var job = _opJob = new JobProgress($"{(move ? "Moving" : "Copying")} {Human.Count(plan.Count, "file", "files")}", plan.Count);
+        _lastOpError = null;
+        RememberDestination(folder);
         int done = 0, skipped = 0;
         var failed = new List<string>();
         RunSta(() =>
@@ -200,8 +213,12 @@ public partial class MainWindow
         {
             job.Finish();
             string verb = move ? "Moved" : "Copied";
-            Toast($"{verb} {Human.Count(done, "file", "files")} to {Path.GetFileName(folder.TrimEnd('\\'))}" + (skipped > 0 ? $"; skipped {skipped:N0}" : "") + ".");
-            if (failed.Count > 0) Toast(failed.Count == 1 ? failed[0] : $"{failed.Count:N0} files couldn't be {(move ? "moved" : "copied")}. The log (L) says why.", true);
+            Toast((who is null ? "" : who + ": ") + $"{verb} {Human.Count(done, "file", "files")} to {Path.GetFileName(folder.TrimEnd('\\'))}" + (skipped > 0 ? $"; skipped {skipped:N0}" : "") + ".");
+            if (failed.Count > 0)
+            {
+                _lastOpError = failed.Count == 1 ? failed[0] : $"{failed.Count:N0} files couldn't be {(move ? "moved" : "copied")}. The log says why.";
+                Toast(_lastOpError, true);
+            }
             after?.Invoke();
             _opScopes = plan.Select(p => (Path.GetDirectoryName(p.src) ?? folder, false)).Append((folder.TrimEnd('\\'), false)).Distinct().ToList();
             if (move && done > 0)
@@ -212,6 +229,7 @@ public partial class MainWindow
             }
             AfterFilesChanged();
         });
+        return null;
     }
 
     // ---- rename ----
@@ -236,6 +254,7 @@ public partial class MainWindow
         {
             string to = Transfer.Rename(f.Path, name);
             f.Path = to; f.Name = Path.GetFileName(to); f.Ext = Path.GetExtension(to).TrimStart('.').ToLowerInvariant();
+            Bump();
             ViewerChanged();
             ShowPlace(_place, true);
             Rescan(new() { (f.Folder, false) });

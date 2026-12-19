@@ -46,6 +46,14 @@ public sealed class AppSettings
     public int Volume { get; set; } = 80;
     public bool ViewerPanel { get; set; } = true;
 
+    // Move to / Copy to: folders pinned by the owner, and the last few used (shared with the phone)
+    public List<string> PinnedFolders { get; set; } = new();
+    public List<string> RecentFolders { get; set; } = new();
+
+    // the phone app
+    public bool PhoneServer { get; set; } = true;
+    public int PhonePort { get; set; } = 47831;
+
     /// <summary>Unclean exits in a row (safe mode after two).</summary>
     public int UncleanExits { get; set; }
 

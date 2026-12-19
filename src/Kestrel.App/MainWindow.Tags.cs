@@ -66,6 +66,7 @@ public partial class MainWindow
             if (!_tagsOn.TryGetValue(f.Id, out var l)) _tagsOn[f.Id] = l = new List<long>(2);
             if (on) { if (!l.Contains(tag.Id)) l.Add(tag.Id); } else l.Remove(tag.Id);
         }
+        Bump();
         View.InvalidateVisual();
         UpdateTagKeys();
         ViewerChanged();
@@ -78,6 +79,7 @@ public partial class MainWindow
         int? to = t.All(f => f.Level == level) ? null : level;
         _db.SetLevel(t.Select(f => f.Id), to);
         foreach (var f in t) f.Level = to;
+        Bump();
         View.InvalidateVisual();
         UpdateTagKeys();
         ViewerChanged();
@@ -294,14 +296,17 @@ public partial class MainWindow
     }
 
     /// <summary>Why a tag can't have this name or key here, or null when it can.</summary>
-    private string? TagProblem(string name, string key, TagRec? self)
+    private string? TagProblem(string name, string key, TagRec? self) => TagProblemIn(_tags, name, key, self);
+
+    /// <summary>Why a tag can't have this name or key among <paramref name="tags"/>, or null when it can.</summary>
+    internal static string? TagProblemIn(List<TagRec> tags, string name, string key, TagRec? self)
     {
         if (name.Length == 0) return "Give the tag a name.";
         if (key.Length != 1 || !char.IsLetterOrDigit(key[0]) || key[0] > 'z') return "Give it a key: one letter or number.";
         key = key.ToUpperInvariant();
         if (KeyTaken(key)) return $"{key} is one of Kestrel's own keys. Taken: {string.Join(" ", ReservedKeys)} G N V.";
-        if (_tags.FirstOrDefault(t => t != self && string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase)) is { } other) return $"{key} is already the key of {other.Name} here.";
-        if (_tags.Any(t => t != self && string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase))) return $"There's already a tag called {name} here.";
+        if (tags.FirstOrDefault(t => t.Id != self?.Id && string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase)) is { } other) return $"{key} is already the key of {other.Name} here.";
+        if (tags.Any(t => t.Id != self?.Id && string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase))) return $"There's already a tag called {name} here.";
         return null;
     }
 
@@ -313,6 +318,7 @@ public partial class MainWindow
 
     private void AfterTagsChanged()
     {
+        Bump();
         TagsBtnText.Text = _tags.Count > 0 ? $"Tags ({_tags.Count})" : "Tags";
         View.InvalidateVisual();
         UpdateTagKeys();

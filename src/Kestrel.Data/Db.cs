@@ -238,6 +238,15 @@ public sealed class Db
         return d;
     }
 
+    public TagRec? Tag(long id)
+    {
+        using var c = Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT id, scope, name, key, colour, ord FROM tags WHERE id=$id";
+        cmd.Parameters.AddWithValue("$id", id);
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? new TagRec { Id = r.GetInt64(0), Scope = r.GetString(1), Name = r.GetString(2), Key = r.GetString(3), Colour = r.GetString(4), Order = r.GetInt32(5) } : null;
+    }
+
     public TagRec AddTag(string scope, string name, string key, string colour)
     {
         using var c = Open(); using var cmd = c.CreateCommand();

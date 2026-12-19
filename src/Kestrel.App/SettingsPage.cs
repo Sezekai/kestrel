@@ -5,6 +5,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using Kestrel.Core;
 using Kestrel.Data;
+using Kestrel.App.Phone;
 
 namespace Kestrel.App;
 
@@ -115,6 +116,29 @@ public partial class MainWindow
         lookRow.Children.Add(Ui.Btn("GIF and video playback… (Q)", () => { CloseSettings(); OpenQuick(); }));
         Section(stack, "Look and playback", "").Children.Add(lookRow);
 
+        // the phone app
+        _phoneSection = Section(stack, "Phone", "Kestrel's phone app connects over your home Wi-Fi while Kestrel is open here. Pair a phone once with a code; it then finds this PC by itself.");
+        RefreshPhoneSection();
+
+        // move to / copy to
+        var dests = Section(stack, "Move to and Copy to", "Pinned folders come first when moving or copying files, here and on the phone. Pin one with the pin in the Move to… window.");
+        if (_settings.PinnedFolders.Count == 0) dests.Children.Add(Ui.Note("Nothing pinned yet."));
+        foreach (var pf in _settings.PinnedFolders.ToList())
+        {
+            var folderPath = pf;
+            var drow = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            var unpin = Ui.Btn("Unpin", () => { PinDestination(folderPath, false); OpenSettings(); }, "Ghost");
+            DockPanel.SetDock(unpin, Dock.Right); drow.Children.Add(unpin);
+            drow.Children.Add(Mono(folderPath));
+            dests.Children.Add(drow);
+        }
+        if (_settings.RecentFolders.Count > 0)
+        {
+            var clr = Ui.Btn("Forget the recent folders", () => { _settings.RecentFolders.Clear(); _settings.Save(); Bump(); Toast("Recent folders forgotten."); }, "Ghost");
+            clr.HorizontalAlignment = HorizontalAlignment.Left; clr.Margin = new Thickness(0, 6, 0, 0);
+            dests.Children.Add(clr);
+        }
+
         // default sort and filters
         var defs = Section(stack, "Default sort and filters", "How a place starts the first time it's opened in a session, and every place when Kestrel opens. Set them with \"Make default\" in the Sort and Filters pop-outs.");
         foreach (var (label, getQ, setQ) in new (string, Func<ViewQuery>, Action<ViewQuery>)[]
@@ -206,6 +230,83 @@ public partial class MainWindow
         about.Children.Add(Ui.Note("Kestrel checks for a new version each time it starts. Updating: download the zip, then replace the App folder; your settings, tags and thumbnails stay."));
 
         ShowSettingsWindow("Settings", new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+    }
+
+    private StackPanel? _phoneSection;
+    private System.Windows.Threading.DispatcherTimer? _codeTimer;
+
+    /// <summary>Settings → Phone: whether the server is on, this PC's address, pairing, and the paired phones.</summary>
+    private void RefreshPhoneSection()
+    {
+        var s = _phoneSection;
+        if (s is null) return;
+        while (s.Children.Count > 2) s.Children.RemoveAt(s.Children.Count - 1);
+        var srv = _phone;
+        var on = new CheckBox { Content = "Let the phone connect", IsChecked = _settings.PhoneServer, Margin = new Thickness(0, 0, 0, 8) };
+        on.Click += async (_, _) =>
+        {
+            _settings.PhoneServer = on.IsChecked == true; _settings.Save();
+            if (_settings.PhoneServer) StartPhoneServer(); else if (_phone is not null) await _phone.Stop();
+            RefreshPhoneSection();
+        };
+        s.Children.Add(on);
+        if (!_settings.PhoneServer) { s.Children.Add(Note("Off: phones can't reach Kestrel. Paired phones stay paired.")); return; }
+
+        string status = srv is null || !srv.Running
+            ? srv?.Error ?? "Starting…"
+            : $"Listening on {string.Join(", ", PhoneServer.Addresses().Select(a => $"{a}:{srv.Port}"))}. The phone finds it by itself; if it can't, type one of these addresses on the phone.";
+        s.Children.Add(new TextBlock { Text = status, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource(srv?.Error is null ? "Sec" : "Danger"), Margin = new Thickness(0, 0, 0, 8) });
+
+        var pairRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        if (Phones.Pairing && Phones.Code is { } code)
+        {
+            var codeText = new TextBlock { Text = $"{code[..3]} {code[3..]}", FontFamily = (FontFamily)FindResource("MonoFont"), FontSize = 26, FontWeight = FontWeights.Bold, Foreground = (Brush)FindResource("Accent"), Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+            var left = new TextBlock { Foreground = (Brush)FindResource("Sec"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            void Tick() { var t = Phones.CodeUntil - DateTime.UtcNow; left.Text = t.TotalSeconds > 0 ? $"Type this on the phone · works for {(int)t.TotalMinutes}:{t.Seconds:00}" : "The code ran out."; if (t.TotalSeconds <= 0 || !Phones.Pairing) { _codeTimer?.Stop(); RefreshPhoneSection(); } }
+            Tick();
+            _codeTimer?.Stop();
+            _codeTimer = new System.Windows.Threading.DispatcherTimer(TimeSpan.FromSeconds(1), System.Windows.Threading.DispatcherPriority.Background, (_, _) => Tick(), Dispatcher);
+            _codeTimer.Start();
+            pairRow.Children.Add(codeText); pairRow.Children.Add(left);
+            pairRow.Children.Add(Ui.Btn("Stop", () => { Phones.StopPairing(); RefreshPhoneSection(); }, "Ghost"));
+        }
+        else
+        {
+            var make = Ui.Btn("Make a pairing code", () => { Phones.NewCode(); RefreshPhoneSection(); }, "Primary", "A 6-digit code to type on the phone; it works for 5 minutes");
+            make.Margin = new Thickness(0, 0, 8, 0);
+            pairRow.Children.Add(make);
+            pairRow.Children.Add(Ui.Btn("Allow through the firewall", AllowFirewall, null, "If the phone can't connect: lets Kestrel through Windows' firewall on private (home) networks. Windows asks first."));
+        }
+        s.Children.Add(pairRow);
+
+        var phones = Phones.List();
+        s.Children.Add(new TextBlock { Text = phones.Count == 0 ? "No phones paired yet." : "Paired phones", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 4) });
+        foreach (var ph in phones)
+        {
+            var phone = ph;
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            var forget = Ui.Btn("Forget", () => { if (Confirm($"Forget {phone.Name}?", "It can't reach Kestrel until it's paired again.", "Forget")) { Phones.Forget(phone.Id); RefreshPhoneSection(); } }, "DangerGhost");
+            DockPanel.SetDock(forget, Dock.Right); row.Children.Add(forget);
+            string seen = Phones.Online(phone) ? "connected now" : phone.LastSeen > 0 ? "last seen " + Human.Date(DateTimeOffset.FromUnixTimeMilliseconds(phone.LastSeen).LocalDateTime) : "never connected";
+            row.Children.Add(new TextBlock { Text = $"{phone.Name}  ·  {seen}" + (phone.LastIp.Length > 0 ? $"  ·  {phone.LastIp}" : ""), VerticalAlignment = VerticalAlignment.Center });
+            s.Children.Add(row);
+        }
+        s.Children.Add(Note("Get the phone app (Kestrel-…-android.apk) from the same GitHub release as this app. The phone's look is set on the phone."));
+    }
+
+    private void AllowFirewall()
+    {
+        try
+        {
+            string exe = Environment.ProcessPath ?? "";
+            var psi = new System.Diagnostics.ProcessStartInfo("netsh.exe", $"advfirewall firewall add rule name=\"Kestrel\" dir=in action=allow program=\"{exe}\" enable=yes profile=private")
+            { UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden };
+            using var p = System.Diagnostics.Process.Start(psi);
+            p?.WaitForExit(15000);
+            bool ok = p?.ExitCode == 0;
+            Toast(ok ? "Done: the phone can reach Kestrel on your home network." : "The firewall rule wasn't added.", !ok);
+        }
+        catch (Exception e) { Toast("Windows didn't allow it: " + e.Message, true); }
     }
 
     private void ClearCache()

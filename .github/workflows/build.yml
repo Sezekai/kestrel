@@ -78,7 +78,7 @@ jobs:
           Write-Host "::notice::self-test passed"
 
       - name: Self-test pictures (a separate pre-release, replaced each build)
-        if: always() && github.ref == 'refs/heads/main'
+        if: always()
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

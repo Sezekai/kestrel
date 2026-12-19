@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Kestrel.Core;
 using Kestrel.Data;
+using Kestrel.App.Phone;
 
 namespace Kestrel.App;
 
@@ -87,6 +88,7 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => { if (KeysOpen) { KeysLayer.Visibility = Visibility.Collapsed; ToggleKeys(); } };
         VersionText.Text = App.Version;
         Loaded += (_, _) => { if (!App.SelfTest) _ = CheckForUpdate(quiet: true); };
+        Loaded += (_, _) => { Phones.Load(); Phones.Changed += () => Dispatcher.BeginInvoke(() => { if (SettingsOpen && _settingsWin?.Title == "Settings") RefreshPhoneSection(); }); StartPhoneServer(); };
         Loaded += (_, _) => { OnStateChanged(null, EventArgs.Empty); Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OnStateChanged(null, EventArgs.Empty)); OpenRoot(_settings.RootFolder); View.Focus(); };
         SourceInitialized += (_, _) => OnStateChanged(null, EventArgs.Empty);
         LocationChanged += (_, _) => { if (WindowState == WindowState.Maximized) OnStateChanged(null, EventArgs.Empty); };
@@ -108,6 +110,7 @@ public partial class MainWindow : Window
         CloseViewer(); StopPreview();
         _root = root.TrimEnd('\\', '/');
         _pruned = false;
+        Bump();
         _rootGen++;
         if (_root.Length == 2 && _root[1] == ':') _root += "\\";
         _rootOk = Directory.Exists(_root);
@@ -281,6 +284,7 @@ public partial class MainWindow : Window
             f.Level = old.Level;
         }
         _files = m.Files; _byFolder = m.ByFolder; _folderStats = m.Stats; _children = m.Children;
+        Bump();
         _ticked.RemoveWhere(id => !_files.ContainsKey(id));
         var need = m.Need.Where(f => f.Thumb != 1 || m.CacheChecked).ToList();
         if (need.Count > 0) _thumbs.Add(need);
@@ -713,6 +717,7 @@ public partial class MainWindow : Window
         _settings.UncleanExits = 0;
         _settings.Save();
         _watcher?.Dispose();
+        try { _phone?.Stop().Wait(1500); } catch { }
         _thumbs.Dispose();
         try { _vVideo?.Dispose(); _preview?.Dispose(); AudioDevice.Stop(); } catch { }
         AppLog.Info("Kestrel closed.");
