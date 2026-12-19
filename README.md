@@ -11,6 +11,28 @@ yourself. What it's for and what was decided is in [PRODUCT.md](PRODUCT.md).
 3. **Updating** = replacing the `App` folder with the new one. Your settings, tags and thumbnails are kept. Kestrel checks
    for a new version each time it starts; when there is one, **Update to vX** in the title bar opens its download page.
 
+## The phone app
+
+`Kestrel-v<version>-android.apk` in the same release is Kestrel for the phone. Everything is done by Kestrel on the PC (it has
+to be open there; Tether can open it from the phone), so the PC and the phone always agree.
+
+1. Install the APK on the phone, on the same Wi-Fi as the PC.
+2. Open it: it finds Kestrel on the PC by itself (or type the PC's address, shown in Kestrel's Settings → Phone).
+3. In Kestrel on the PC: Settings → Phone → **Make a pairing code**, and type the 6 digits on the phone.
+   If Windows asks about the firewall, allow Kestrel on private networks (or press **Allow through the firewall** there).
+
+On the phone: Folders and All with masonry, rows or a square grid (pinch to resize; it fits the phone folded or open);
+long-press to select (keep the finger down and drag to select a run), the tag bar along the bottom (General, NSFW, Very and
+the folder's tags), **Move to / Copy to** any folder on the PC, Delete (to the PC's Recycle Bin), Rename, sort and filters,
+tags and presets, new folders, the viewer (swipe, pinch, videos with sound, GIFs, details), the file log, and its own Look.
+
+## Move to and Copy to
+
+Ctrl+Shift+M / Ctrl+Shift+C (or the right-click menu, or the phone's selection bar) send the chosen files to any folder on the
+PC. Pinned folders and the last ones used come first, the same on the PC and the phone; typing finds any folder under the root
+by name or takes a pasted path; Browse… (on the phone: Browse the PC) reaches every drive, and a new folder can be made there.
+Pin a folder with its pin.
+
 ## Where things live
 
 | What | Where | Change it in |
@@ -19,6 +41,8 @@ yourself. What it's for and what was decided is in [PRODUCT.md](PRODUCT.md).
 | Thumbnails (one small file each, deleted as soon as the file is gone) | `E:\Pictures\Kestrel\Cache\thumbs` | Settings → Storage (Move…, Clear) |
 | The look and saved themes (`appearance.json`), fonts you added (`fonts`) | `%LOCALAPPDATA%\Kestrel` | Look |
 | ffmpeg and ffprobe (video thumbnails and lengths) | `App\tools` | — |
+| Paired phones (`phones.json`, only a hash of each phone's token) | `%LOCALAPPDATA%\Kestrel` | Settings → Phone |
+| On the phone: the paired PC, the phone's look and choices | the app's own storage | the phone's Settings |
 
 ## Using it
 
@@ -77,6 +101,10 @@ yourself. What it's for and what was decided is in [PRODUCT.md](PRODUCT.md).
 
 ## For developers
 
+- **Phone app:** Flutter (Android) in `phone/`. `flutter test` there draws every screen with sample data into `phone/build/shots`
+  (folded and open). Kestrel's server for it is `src/Kestrel.App/Phone` (ASP.NET Core inside the app: HTTP on port 47831,
+  "KESTREL?" over UDP on 47830 to be found, a token per paired phone); `MainWindow.Phone.cs` carries out what the phone asks.
+
 - .NET 8, WPF. `src/Kestrel.Core` (layouts from Ginkgo, sorting of names, progress maths), `src/Kestrel.Data` (database,
   scanner, watcher, thumbnails, sort and filters, copy/move/rename, EXIF, logs), `src/Kestrel.App` (the window; the video
   engine, sound mixer and timeline are Ginkgo's, the theme engine follows DESIGN.md).
@@ -84,9 +112,11 @@ yourself. What it's for and what was decided is in [PRODUCT.md](PRODUCT.md).
 - Run from source and the data and cache go in `dev-root` inside the repo. `KESTREL_ROOT` and `KESTREL_DATA` point them
   elsewhere; `KESTREL_TOOLS` is where ffmpeg is.
 - **Self-test:** `Kestrel.exe --selftest` opens every screen, saves pictures to `KESTREL_SHOTS`, and exits non-zero on a problem.
-- **Releases:** every push builds on `windows-latest`: tests → ffmpeg → publish → self-test of the packaged app → a release named
+- **Releases:** every push builds on `windows-latest` (tests → ffmpeg → publish → self-test of the packaged app, which also
+  pairs like a phone and uses the server) and the APK on Ubuntu (analyze, tests, screens, build), then a release named
   after `<Version>` in `src/Kestrel.App/Kestrel.App.csproj`, with notes from `notes/v<version>.md`. Raise the version for every
-  change worth downloading. The self-test's pictures go to the `selftest` pre-release.
+  change worth downloading. The self-tests' pictures (PC and phone) go to the `selftest` pre-release. The APK is signed with the
+  key in the secrets `KESTREL_KEYSTORE_B64` and `KESTREL_KEYSTORE_PASSWORD`, so each version installs over the last.
 
 Design and behaviour rules: [DESIGN.md](DESIGN.md) and [STANDARDS.md](STANDARDS.md) (copies of the shared standards; Kestrel's
 own choices are in PRODUCT.md).

@@ -376,6 +376,14 @@ public partial class MainWindow
 
     // ---- destinations and settings ----
 
+    /// <summary>Folders under Kestrel's folder whose name has <paramref name="q"/> in it (for Move to… on the phone).</summary>
+    internal Task<List<string>> PhoneFindFolders(string q) => OnUi(() =>
+    {
+        q = q.Trim();
+        if (q.Length == 0) return new List<string>();
+        return AllFolders().Where(d => Path.GetFileName(d).Contains(q, StringComparison.OrdinalIgnoreCase)).Take(80).ToList();
+    });
+
     internal Task<(bool, string)> PhonePin(string path, bool pinned) => OnUi(() =>
     {
         PinDestination(path, pinned);

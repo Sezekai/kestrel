@@ -22,6 +22,9 @@ does the automatic sorting; Kestrel is for checking each file yourself: browse a
   Move to…, rename, Show in Explorer. Every one is written to `file-operations.log`.
 - **Sort and filter:** combinable, each with reverse / its own ×, Clear buttons, and defaults set in Settings.
 - **Watching:** files added, changed, renamed, moved or deleted outside Kestrel are noticed straight away.
+- **Move to / Copy to any folder on the PC** (v0.3): pinned and recent folders first (shared with the phone), find a folder by
+  name, paste a path, browse every drive, make a new folder. This replaces copy-and-paste into Explorer, which the phone can't do.
+- **The phone app** (v0.3, Android): everything above from the phone, with a phone-first design and its own look.
 
 ## Build order
 
@@ -30,6 +33,7 @@ does the automatic sorting; Kestrel is for checking each file yourself: browse a
 3. **v0.2:** file operations and the log. ✔
 4. **v0.2:** sort, filters and their defaults. ✔
 5. **v0.2:** GIF and video playback in the grid (Ginkgo's options), and Look (Appearance). ✔
+6. **v0.3:** the phone app, and Move to / Copy to with pinned and recent folders. ✔
 
 ## Decided for this app (differs from STANDARDS.md / DESIGN.md)
 
@@ -64,6 +68,27 @@ Choices the standards leave to each app:
   the owner's other apps uses.
 - **Fonts** are the suite's 21, converted to TrueType for WPF (the suite ships .woff2 for Electron).
 - **Storage:** SQLite (`kestrel.db`) for files, levels, tags and presets; JSON for settings.
+
+## The phone app
+
+- **Connects like Shiori and Tether:** Kestrel on the PC runs a small server on the home Wi-Fi while it's open (Settings → Phone
+  can switch it off). The phone finds it with a UDP "KESTREL?" (port 47830) and talks HTTP on port 47831. Pairing is a 6-digit
+  code from Settings → Phone, good for 5 minutes and stopped after 5 wrong tries; each phone then has its own token (only its
+  hash is kept, in `phones.json`). Phones can be forgotten on either side. It works on the home network only.
+- **The PC does the work:** every list, sort, filter, tag, level and file operation goes through Kestrel on the PC, so the PC and
+  the phone always agree and every operation is in the same `file-operations.log` (marked "From the phone" where it helps). The
+  phone asks what changed every 3 seconds while it's open and reloads only when something did.
+- **Built for the phone, not a shrunken PC window:** Folders, All and Settings along the bottom; long-press to select and drag to
+  select a run; a tag bar along the bottom (General / NSFW / Very and the folder's tags, with counts, showing which of the
+  selected files have each); Move to, Copy to, Rename and Delete in the selection bar; pinch to change the tile size; the number
+  of columns follows the screen, folded or open; a full-screen viewer (swipe, pinch and double-tap zoom, swipe down to close).
+- **Its own look** (Settings → Look on the phone), kept on the phone: 12 backgrounds (Dusk by default, OLED black for the phone),
+  18 accents (Kestrel's amber by default), 7 fonts, corners, tile spacing, text size. The level colours are shared with the PC.
+- **Pictures over Wi-Fi:** the grid uses Kestrel's thumbnails (one not made yet is made first); the viewer gets a picture sized to
+  the phone and loads the original when you zoom in (or always, in Settings). Videos stream from the PC; types Android can't play
+  (AVI, WMV, FLV) can be opened on the PC from the phone.
+- **Delete on the phone** never asks either (as on the PC), unless "Ask before deleting" is switched on in the phone's Settings.
+- **Kestrel must be open on the PC.** Tether opens it from the phone.
 
 ## Never in it
 

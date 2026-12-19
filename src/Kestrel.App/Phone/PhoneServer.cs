@@ -358,6 +358,7 @@ public sealed class PhoneServer
 
         // any folder on the PC, for Move to / Copy to and the root
         app.MapGet("/api/browse", async (HttpContext c) => await Send(c, await Task.Run(() => Browse.List(c.Request.Query["path"].ToString(), _w.PhoneRoot))));
+        app.MapGet("/api/find-folders", async (HttpContext c) => await Send(c, await _w.PhoneFindFolders(c.Request.Query["q"].ToString())));
         app.MapPost("/api/destinations/pin", async (HttpContext c) =>
         {
             var r = await Body<PinRequest>(c);

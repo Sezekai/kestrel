@@ -85,7 +85,7 @@ public partial class MainWindow
         buttons.Children.Add(left);
         DockPanel.SetDock(buttons, Dock.Bottom); root.Children.Add(buttons);
 
-        var list = new ListBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var list = new ListBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch, ItemContainerStyle = RowStyle() };
         ScrollViewer.SetHorizontalScrollBarVisibility(list, System.Windows.Controls.ScrollBarVisibility.Disabled);
         root.Children.Add(list);
 
@@ -108,7 +108,7 @@ public partial class MainWindow
                 dock.Children.Add(key);
                 var texts = new StackPanel();
                 string name = Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } nm ? nm : path;
-                texts.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                texts.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = (Brush)FindResource("Text") });
                 texts.Children.Add(new TextBlock { Text = path, FontSize = Ui.Caption, Foreground = (Brush)FindResource(Directory.Exists(path) ? "Faint" : "Danger"), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = Directory.Exists(path) ? path : "This folder isn't there any more" });
                 dock.Children.Add(texts);
                 var item = new ListBoxItem { Content = dock, Tag = path };
@@ -205,6 +205,28 @@ public partial class MainWindow
         _destPicker = null;
         return result;
     }
+
+    /// <summary>A row in the picker: plain, a faint fill under the mouse, the accent's tint and an outline when chosen.</summary>
+    private static Style RowStyle() => (Style)System.Windows.Markup.XamlReader.Parse("""
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ListBoxItem">
+          <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+          <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ListBoxItem">
+                <Border x:Name="B" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="{DynamicResource Rc}" Padding="4,1" Margin="0,1">
+                  <ContentPresenter/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Raised2}"/></Trigger>
+                  <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource SelTint}"/><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                  <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Background" Value="Transparent"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+        """);
 
     private static readonly DependencyProperty TextElement_Foreground = System.Windows.Documents.TextElement.ForegroundProperty;
     /// <summary>The picker while it's open, so the self-test can take its picture.</summary>
