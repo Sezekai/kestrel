@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/prefs.dart';
+
+import 'package:video_player/video_player.dart';
+
 import 'widgets.dart';
 
 /// Where each tile on screen is, so a finger dragged after a long-press can select every tile it passes.
@@ -13,6 +16,19 @@ class TileRegistry {
   void add(int index, BuildContext c) => _tiles[index] = c;
   void remove(int index, BuildContext c) {
     if (_tiles[index] == c) _tiles.remove(index);
+  }
+
+  /// Which tiles are wholly on screen, nearest the middle first.
+  List<int> onScreen(Rect screen) {
+    final out = <(int, double)>[];
+    for (final e in _tiles.entries) {
+      final ro = e.value.findRenderObject();
+      if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
+      final r = ro.localToGlobal(Offset.zero) & ro.size;
+      if (r.top >= screen.top - 4 && r.bottom <= screen.bottom + 4) out.add((e.key, (r.center - screen.center).distance));
+    }
+    out.sort((a, b) => a.$2.compareTo(b.$2));
+    return [for (final o in out) o.$1];
   }
 
   int? indexAt(Offset global) {
@@ -43,7 +59,11 @@ class FileTile extends StatefulWidget {
     required this.onDragTo,
     required this.onDragEnd,
     this.showFolder = false,
+    this.playing,
   });
+
+  /// The videos playing in the grid right now (at most two, nearest the middle of the screen).
+  final ValueNotifier<Set<int>>? playing;
 
   final Api api;
   final FileItem file;
@@ -113,6 +133,11 @@ class _FileTileState extends State<FileTile> {
               fit: StackFit.expand,
               children: [
                 ColoredBox(color: S.raised, child: pic),
+                if (f.isVideo && f.playsOnPhone && widget.playing != null)
+                  ValueListenableBuilder<Set<int>>(
+                    valueListenable: widget.playing!,
+                    builder: (c, on, _) => on.contains(f.id) ? _GridVideo(api: widget.api, file: f) : const SizedBox.shrink(),
+                  ),
                 if (widget.tagColours.isNotEmpty) CustomPaint(painter: _Rings(widget.tagColours, radius)),
                 if (f.level != null)
                   Positioned(left: 6, top: 6, child: Pill(wide ? levelNames[f.level!] : levelLetters[f.level!], colour: levelColour(f.level!), small: true)),
@@ -184,6 +209,54 @@ class _FileTileState extends State<FileTile> {
           ),
         );
       },
+    );
+  }
+}
+
+/// A video playing in its tile, muted and looping, over its thumbnail.
+class _GridVideo extends StatefulWidget {
+  const _GridVideo({required this.api, required this.file});
+  final Api api;
+  final FileItem file;
+  @override
+  State<_GridVideo> createState() => _GridVideoState();
+}
+
+class _GridVideoState extends State<_GridVideo> {
+  VideoPlayerController? _c;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = VideoPlayerController.networkUrl(Uri.parse(widget.api.rawUrl(widget.file.id)), httpHeaders: widget.api.headers);
+    _c = c;
+    c
+        .initialize()
+        .then((_) async {
+          if (!mounted || _c != c) return;
+          await c.setVolume(0);
+          await c.setLooping(true);
+          await c.play();
+          if (mounted) setState(() {});
+        })
+        .catchError((Object _) {});
+  }
+
+  @override
+  void dispose() {
+    _c?.dispose();
+    _c = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    if (c == null || !c.value.isInitialized) return const SizedBox.shrink();
+    return FittedBox(
+      fit: BoxFit.cover,
+      clipBehavior: Clip.hardEdge,
+      child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c)),
     );
   }
 }

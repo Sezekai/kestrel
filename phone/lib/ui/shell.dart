@@ -83,15 +83,15 @@ class _ShellState extends State<Shell> {
     final status = Conn.I.status;
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
+      onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
+        // the page decides first: it may clear a selection or close its search, or go back a folder
         final nav = _tab < 2 ? _navs[_tab].currentState : null;
-        if (nav != null && nav.canPop()) {
-          nav.maybePop();
-        } else if (_tab != 0) {
+        if (nav != null && await nav.maybePop()) return;
+        if (_tab != 0) {
           _go(0);
         } else {
-          SystemNavigator.pop();
+          await SystemNavigator.pop();
         }
       },
       child: Scaffold(

@@ -254,7 +254,9 @@ public partial class MainWindow
 
         string status = srv is null || !srv.Running
             ? srv?.Error ?? "Starting…"
-            : $"Listening on {string.Join(", ", PhoneServer.Addresses().Select(a => $"{a}:{srv.Port}"))}. The phone finds it by itself; if it can't, type one of these addresses on the phone.";
+            : PhoneServer.Addresses() is { Count: > 0 } addrs
+                ? $"Listening on {string.Join(", ", addrs.Select(a => $"{a}:{srv.Port}"))}. The phone finds it by itself; if it can't, type {(addrs.Count == 1 ? "this address" : "one of these addresses")} on the phone."
+                : $"Listening on port {srv.Port}, but this PC doesn't seem to be on a network right now.";
         s.Children.Add(new TextBlock { Text = status, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource(srv?.Error is null ? "Sec" : "Danger"), Margin = new Thickness(0, 0, 0, 8) });
 
         var pairRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };

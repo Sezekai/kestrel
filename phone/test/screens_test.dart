@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kestrel_phone/core/conn.dart';
 import 'package:kestrel_phone/core/demo.dart';
+import 'package:kestrel_phone/core/prefs.dart';
 import 'package:kestrel_phone/core/store.dart';
 import 'package:kestrel_phone/core/updates.dart';
 import 'package:kestrel_phone/main.dart';
@@ -164,9 +165,11 @@ void main() {
       await _settle(tester);
 
       // All, as rows
+      Prefs.layout = 'rows';
       await tester.tap(find.text('All').last);
       await _settle(tester);
-      await _shot(tester, '$label-12-all');
+      await _shot(tester, '$label-12-all-rows');
+      Prefs.layout = 'masonry';
 
       // settings and look
       await tester.tap(find.text('Settings').last);

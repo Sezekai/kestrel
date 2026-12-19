@@ -74,8 +74,10 @@ class Conn extends ChangeNotifier {
     try {
       final s = await a.state();
       final gen = state?.gen;
+      final wasAway = status != PcStatus.online;
+      final wasOffline = status == PcStatus.offline || status == PcStatus.unpaired;
       state = s;
-      if (status != PcStatus.online) AppLog.I.info('Connected to Kestrel on ${s.pcName}.');
+      if (wasAway) AppLog.I.info('Connected to Kestrel on ${s.pcName}.');
       status = PcStatus.online;
       lastError = '';
       final l = Store.I.link;
@@ -83,7 +85,8 @@ class Conn extends ChangeNotifier {
         l.name = s.pcName;
         Store.I.save();
       }
-      if (gen != null && gen != s.gen) changes.value++;
+      // reload what's open when anything changed, or when the PC is back after being away
+      if ((gen != null && gen != s.gen) || wasOffline) changes.value++;
     } on ApiError catch (e) {
       lastError = e.message;
       if (e.unpaired) {

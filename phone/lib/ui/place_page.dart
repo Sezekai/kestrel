@@ -48,6 +48,31 @@ class PlacePageState extends State<PlacePage> with RouteAware {
   Timer? _autoScroll;
   Offset? _lastDrag;
 
+  // videos playing in the grid (Settings → Grid), picked once scrolling stops
+  final _playing = ValueNotifier<Set<int>>({});
+  Timer? _settleTimer;
+
+  void _scrolled() {
+    if (!Prefs.gridVideos) return;
+    if (_playing.value.isNotEmpty) _playing.value = {};
+    _settleTimer?.cancel();
+    _settleTimer = Timer(const Duration(milliseconds: 450), _pickVideos);
+  }
+
+  void _pickVideos() {
+    if (!mounted || !Prefs.gridVideos || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    final size = MediaQuery.sizeOf(context);
+    final screen = Rect.fromLTWH(0, 80, size.width, size.height - 220);
+    final ids = <int>{};
+    for (final i in _registry.onScreen(screen)) {
+      if (i >= m.files.length) continue;
+      final f = m.files[i];
+      if (f.isVideo && f.playsOnPhone) ids.add(f.id);
+      if (ids.length == 2) break;
+    }
+    _playing.value = ids;
+  }
+
   // pinching the grid
   final Map<int, Offset> _pointers = {};
   double? _pinchStart;
@@ -58,7 +83,8 @@ class PlacePageState extends State<PlacePage> with RouteAware {
     super.initState();
     m.addListener(_changed);
     Conn.I.changes.addListener(_pcChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) => m.load());
+    WidgetsBinding.instance.addPostFrameCallback((_) => m.load().then((_) => _scrolled()));
+    _scroll.addListener(_scrolled);
   }
 
   @override
@@ -79,6 +105,8 @@ class PlacePageState extends State<PlacePage> with RouteAware {
     _search.dispose();
     _autoScroll?.cancel();
     _searchDebounce?.cancel();
+    _settleTimer?.cancel();
+    _playing.dispose();
     super.dispose();
   }
 
@@ -100,12 +128,16 @@ class PlacePageState extends State<PlacePage> with RouteAware {
   }
 
   @override
+  void didPushNext() => _playing.value = {};
+
+  @override
   void didPopNext() {
     Shell.selecting.value = m.selecting;
     if (_stale) {
       _stale = false;
       unawaited(m.load(quiet: true));
     }
+    _scrolled();
   }
 
   void reloadIfStale() => didPopNext();
@@ -125,6 +157,7 @@ class PlacePageState extends State<PlacePage> with RouteAware {
   }
 
   void _openFile(int index) {
+    _playing.value = {};
     Navigator.of(context, rootNavigator: true).push(
       PageRouteBuilder<void>(
         opaque: false,
@@ -811,6 +844,7 @@ class PlacePageState extends State<PlacePage> with RouteAware {
         onLongPress: () => _onLongPress(i),
         onDragTo: _onDragTo,
         onDragEnd: _onDragEnd,
+        playing: Prefs.gridVideos ? _playing : null,
       );
     }
 

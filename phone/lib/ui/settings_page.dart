@@ -259,6 +259,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   Slider(min: 70, max: 360, value: Prefs.tileWidth.clamp(70, 360), onChanged: (v) => _set(() => Prefs.tileWidth = v)),
                   SwitchListTile(title: const Text('GIFs play in the grid'), value: Prefs.gridGifs, onChanged: (v) => _set(() => Prefs.gridGifs = v)),
                   SwitchListTile(
+                    title: const Text('Videos play in the grid'),
+                    subtitle: Text('Muted, two at a time, nearest the middle, once scrolling stops', style: TextStyle(color: S.faint, fontSize: 12.5)),
+                    value: Prefs.gridVideos,
+                    onChanged: (v) => _set(() => Prefs.gridVideos = v),
+                  ),
+                  SwitchListTile(
                     title: const Text('Folder covers'),
                     subtitle: Text('A folder shows its first picture', style: TextStyle(color: S.faint, fontSize: 12.5)),
                     value: Prefs.folderCovers,
