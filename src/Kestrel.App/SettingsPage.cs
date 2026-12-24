@@ -220,14 +220,23 @@ public partial class MainWindow
 
         var about = Section(stack, "About", "");
         var aboutRow = new WrapPanel();
-        aboutRow.Children.Add(new TextBlock { Text = $"Kestrel {App.Version}" + (_update is { } u ? $" · {u.Tag} is out" : ""), Foreground = (Brush)FindResource("Sec"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
-        var check = Ui.Btn("Check for updates", () => _ = CheckForUpdate(quiet: false), null, "Asks GitHub for the latest release");
-        check.Margin = new Thickness(0, 0, 8, 0);
-        aboutRow.Children.Add(check);
-        if (_update is { } up) aboutRow.Children.Add(Ui.Btn($"Download {up.Tag}", () => OpenPath(up.Page), "Primary", "Opens the release page; download the zip and replace the App folder"));
-        aboutRow.Children.Add(Ui.Btn("All releases", () => OpenPath("https://github.com/Sezekai/kestrel/releases"), "Ghost"));
+        string state = _updateJob is { Finished: false } ? $"Downloading Kestrel {_latest?.Version}: the progress is at the bottom of the window."
+            : UpdateReady ? $"Kestrel {_latest!.Version} is downloaded and ready to install."
+            : _checking ? "Checking for updates…"
+            : _latest is { Newer: true } nr ? $"Kestrel {nr.Version} is out."
+            : _checkError is { } ce ? "Couldn't check for updates: " + ce
+            : _latest is not null ? "This is the newest version." : "";
+        aboutRow.Children.Add(new TextBlock { Text = $"Kestrel {AppUpdates.Current}" + (state.Length > 0 ? " · " + state : ""), Foreground = (Brush)FindResource(_latest is { Newer: true } ? "Accent" : "Sec"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 560 });
         about.Children.Add(aboutRow);
-        about.Children.Add(Ui.Note("Kestrel checks for a new version each time it starts. Updating: download the zip, then replace the App folder; your settings, tags and thumbnails stay."));
+        var updRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        void Add(Button b) { b.Margin = new Thickness(0, 0, 8, 0); updRow.Children.Add(b); }
+        if (_updateJob is { Finished: false }) Add(Ui.Btn("Stop", StopUpdate, null, "Stops the download; nothing is changed"));
+        else if (UpdateReady) Add(Ui.Btn("Restart to update", FinishUpdate, "Primary"));
+        else if (_latest is { Newer: true } ur) Add(Ui.Btn($"Update to {ur.Version}", () => _ = StartUpdate(), "Primary", "Downloads it here, then Kestrel restarts into the new version. Nothing to unzip."));
+        if (_updateJob is not { Finished: false }) Add(Ui.Btn("Check for updates", () => _ = CheckForUpdate(quiet: false), null, "Asks GitHub for the newest release"));
+        Add(Ui.Btn("All releases", () => OpenPath($"https://github.com/{AppUpdates.Repo}/releases"), "Ghost"));
+        about.Children.Add(updRow);
+        about.Children.Add(Ui.Note("Kestrel checks for a new version a few seconds after it starts and twice a day. Update downloads it, checks it, and restarts into it; settings, tags and thumbnails stay. Tether can update it from the phone too. By hand: replace the App folder."));
 
         ShowSettingsWindow("Settings", new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
     }

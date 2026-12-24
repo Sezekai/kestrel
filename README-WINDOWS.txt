@@ -8,7 +8,9 @@ The phone app: install Kestrel-...-android.apk from the same release, then pair 
 (Make a pairing code). Kestrel must be open on the PC while the phone uses it. If Windows asks about the
 firewall, allow Kestrel on private networks.
 
-Updating: replace the App folder with the new one. Settings, tags and thumbnails are kept.
+Updating: press Update (title bar, or Settings > About). Kestrel downloads the new version, checks it and
+restarts into it. Tether can update it from the phone too. By hand: replace the App folder with the new one.
+Settings, tags and thumbnails are kept either way.
 
 Where things are stored:
 - Settings, database, logs and file-operations.log: %LOCALAPPDATA%\Kestrel

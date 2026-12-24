@@ -34,6 +34,9 @@ does the automatic sorting; Kestrel is for checking each file yourself: browse a
 4. **v0.2:** sort, filters and their defaults. ✔
 5. **v0.2:** GIF and video playback in the grid (Ginkgo's options), and Look (Appearance). ✔
 6. **v0.3:** the phone app, and Move to / Copy to with pinned and recent folders. ✔
+7. **v0.4:** updates from inside the app (PC and phone) and from Tether, with the shared update kit (app-standards/updates,
+   kit 1.2): `Kestrel.Data/Updates/AppUpdater.cs`, `phone/lib/core/app_updater.dart`, `tools/updates/` copied in unchanged;
+   `Kestrel.exe --quit`; the CI update test runs before anything is published. ✔
 
 ## Decided for this app (differs from STANDARDS.md / DESIGN.md)
 

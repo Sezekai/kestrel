@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kestrel_phone/core/models.dart';
-import 'package:kestrel_phone/core/updates.dart';
+import 'package:kestrel_phone/core/app_updater.dart';
 
 void main() {
   test('a sort and filters go to the PC and back unchanged', () {
@@ -60,8 +60,8 @@ void main() {
   });
 
   test('newer versions', () {
-    expect(Updates.isNewer('0.3.1', '0.3.0'), true);
-    expect(Updates.isNewer('0.3.0', '0.3.0'), false);
-    expect(Updates.isNewer('1.0.0', 'dev'), false);
+    expect(AppUpdater.newer('0.3.1', '0.3.0'), true);
+    expect(AppUpdater.newer('0.3.0', '0.3.0'), false);
+    expect(AppUpdater.newer('1.0.0', 'dev'), false);
   });
 }

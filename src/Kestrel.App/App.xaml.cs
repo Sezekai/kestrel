@@ -1,4 +1,5 @@
 using System.Runtime;
+using System.Threading.Tasks;
 using System.Threading;
 using System.Windows;
 using Kestrel.Data;
@@ -17,6 +18,8 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // "--quit": ask a running Kestrel to close properly (the update kit, Tether). It never opens a window.
+        if (e.Args.Contains("--quit")) { AskToQuit(); Shutdown(0); return; }
         SelfTest = e.Args.Contains("--selftest");
         GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
         AppLog.Start();
@@ -30,6 +33,9 @@ public partial class App : Application
         };
         AppDomain.CurrentDomain.UnhandledException += (_, a) => AppLog.Crash(a.ExceptionObject as Exception, "running in the background");
         base.OnStartup(e);
+        // the update kit's CI test hooks: no window
+        if (e.Args.Contains("--selftest-update-done")) { ShutdownMode = ShutdownMode.OnExplicitShutdown; Shutdown(AppUpdates.SelftestDone()); return; }
+        if (e.Args.Contains("--selftest-update")) { ShutdownMode = ShutdownMode.OnExplicitShutdown; _ = RunUpdateSelftest(); return; }
         if (!SelfTest && !TakeInstance()) { Shutdown(); return; }
         try { Looks.Apply(Looks.Load().Current); } catch (Exception ex) { AppLog.Warn("The look couldn't be used, so the default is: " + ex.Message); }
         var w = new MainWindow();
@@ -39,6 +45,28 @@ public partial class App : Application
     }
 
     public static string Version => typeof(App).Assembly.GetName().Version is { } v ? $"v{v.Major}.{v.Minor}.{v.Build}" : "v0";
+
+    private async Task RunUpdateSelftest()
+    {
+        int code = await AppUpdates.Selftest();
+        Shutdown(code);
+    }
+
+    private static string User => Environment.UserName.Replace('\\', '_');
+
+    /// <summary>--quit: tells the Kestrel that's open to close properly. With none open, does nothing.</summary>
+    private static void AskToQuit()
+    {
+        try
+        {
+            using var m = new Mutex(false, $"Local\\{InstanceName}.{User}");
+            bool free;
+            try { free = m.WaitOne(0); } catch (AbandonedMutexException) { free = true; }
+            if (free) { m.ReleaseMutex(); return; } // nothing running
+            if (EventWaitHandle.TryOpenExisting($"Local\\{InstanceName}.{User}.quit", out var quit)) using (quit) quit.Set();
+        }
+        catch { }
+    }
 
     /// <summary>True when this is the only Kestrel. Otherwise the open one is told to come forward and this one ends.</summary>
     private static bool TakeInstance()
@@ -51,6 +79,13 @@ public partial class App : Application
             try { mine = _instance.WaitOne(0); } catch (AbandonedMutexException) { mine = true; }
             _wake = new EventWaitHandle(false, EventResetMode.AutoReset, $"Local\\{InstanceName}.{user}.wake");
             if (!mine) { _wake.Set(); return false; }
+            var quit = new EventWaitHandle(false, EventResetMode.AutoReset, $"Local\\{InstanceName}.{user}.quit");
+            new Thread(() =>
+            {
+                try { quit.WaitOne(); } catch { return; }
+                AppLog.Info("Asked to quit (--quit).");
+                Current?.Dispatcher.BeginInvoke(() => (Current.MainWindow as MainWindow)?.QuitProperly());
+            }) { IsBackground = true, Name = "Kestrel: quit" }.Start();
             new Thread(() =>
             {
                 while (true)

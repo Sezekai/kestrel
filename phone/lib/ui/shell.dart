@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/conn.dart';
 import '../core/store.dart';
-import '../core/updates.dart';
+import '../core/app_updater.dart';
 import 'connect_page.dart';
 import 'look.dart';
 import 'place_page.dart';
@@ -112,7 +112,7 @@ class _ShellState extends State<Shell> {
             child: sel
                 ? const SizedBox(width: double.infinity)
                 : ListenableBuilder(
-                    listenable: Updates.I,
+                    listenable: AppUpdater.I,
                     builder: (context, _) => NavigationBar(
                       height: 64,
                       selectedIndex: _tab,
@@ -134,7 +134,7 @@ class _ShellState extends State<Shell> {
                         ),
                         NavigationDestination(
                           icon: Badge(
-                            isLabelVisible: Updates.I.available,
+                            isLabelVisible: AppUpdater.I.available,
                             backgroundColor: L.accent,
                             child: Icon(Icons.settings_outlined, color: S.sec),
                           ),

@@ -6,10 +6,14 @@ yourself. What it's for and what was decided is in [PRODUCT.md](PRODUCT.md).
 
 ## Install and update
 
-1. Download `Kestrel-v<version>-win-x64.zip` from the latest release.
+1. Download `Kestrel-v<version>-windows.zip` from the latest release.
 2. Unzip it into `E:\Pictures`. The program is `E:\Pictures\Kestrel\App\Kestrel.exe`. No install, no admin rights.
-3. **Updating** = replacing the `App` folder with the new one. Your settings, tags and thumbnails are kept. Kestrel checks
-   for a new version each time it starts; when there is one, **Update to vX** in the title bar opens its download page.
+3. **Updating: press Update.** A few seconds after it starts (and twice a day) Kestrel asks GitHub for a newer version. When
+   there is one, **Update to X** shows in the title bar and in Settings → About. It shows the size and what's new, downloads with
+   a progress bar, checks the download, then restarts into the new version ("Restart now" or "When I close Kestrel"). Your
+   settings, tags and thumbnails live outside `App`, so they're kept; if anything goes wrong the old version is put back.
+   **Tether** can do the same from the phone. **By hand:** replace the `App` folder with the new one.
+4. The phone app updates itself the same way (Settings → About → Update): it downloads the APK and opens Android's installer.
 
 ## The phone app
 

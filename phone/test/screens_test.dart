@@ -10,7 +10,7 @@ import 'package:kestrel_phone/core/conn.dart';
 import 'package:kestrel_phone/core/demo.dart';
 import 'package:kestrel_phone/core/prefs.dart';
 import 'package:kestrel_phone/core/store.dart';
-import 'package:kestrel_phone/core/updates.dart';
+import 'package:kestrel_phone/core/app_updater.dart';
 import 'package:kestrel_phone/main.dart';
 import 'package:kestrel_phone/ui/connect_page.dart';
 import 'package:kestrel_phone/ui/grid.dart';
@@ -86,9 +86,7 @@ void main() {
     api = DemoApi();
     Store.I.link = PcLink(id: 'demo-pc', name: 'IDEAPAD', ip: '192.168.0.23', port: 47831, token: 'demo');
     Conn.I.useApi(api, s: api.stateNow());
-    Updates.I
-      ..current = '0.3.0'
-      ..latest = '0.3.0';
+    AppUpdater.setUp(const UpdateConfig(appName: 'Kestrel', repo: 'Sezekai/kestrel', current: '0.4.0'));
   });
 
   for (final (label, size) in [('folded', const Size(412, 915)), ('open', const Size(840, 900))]) {
@@ -175,6 +173,16 @@ void main() {
       await tester.tap(find.text('Settings').last);
       await _settle(tester);
       await _shot(tester, '$label-13-settings');
+      AppUpdater.I.showForScreenshot(
+        Release(version: '0.4.1', page: '', notes: 'Fixes', asset: 'Kestrel-v0.4.1-android.apk', size: 21500000),
+        done: 9200000,
+      );
+      await tester.dragUntilVisible(find.text('All releases'), find.byType(ListView).first, const Offset(0, -400));
+      await _settle(tester);
+      await _shot(tester, '$label-13b-updating');
+      AppUpdater.I.resetForScreenshot();
+      await tester.drag(find.byType(ListView).first, const Offset(0, 4000));
+      await _settle(tester);
       await tester.tap(find.text('Look'));
       await _settle(tester);
       await _shot(tester, '$label-14-look');

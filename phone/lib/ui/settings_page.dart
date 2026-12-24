@@ -8,10 +8,11 @@ import '../core/log.dart';
 import '../core/models.dart';
 import '../core/prefs.dart';
 import '../core/store.dart';
-import '../core/updates.dart';
+import '../core/app_updater.dart';
 import '../core/version.dart';
 import 'look.dart';
 import 'look_page.dart';
+import 'update_ui.dart';
 import 'widgets.dart';
 
 /// The phone's settings. The look, the grid and the viewer are the phone's own; "Kestrel on the PC" changes the PC's.
@@ -69,7 +70,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     Theme.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([Conn.I, Updates.I, Look.I]),
+      listenable: Listenable.merge([Conn.I, AppUpdater.I, Look.I]),
       builder: (context, _) {
         final st = Conn.I.state;
         final link = Store.I.link;
@@ -87,7 +88,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: TextStyle(color: S.text, fontSize: 30, fontWeight: FontWeight.w800),
                 ),
               ),
-              if (Updates.I.available)
+              if (AppUpdater.I.available && !AppUpdater.I.busy)
                 Container(
                   margin: const EdgeInsets.fromLTRB(14, 10, 14, 4),
                   padding: const EdgeInsets.all(16),
@@ -103,21 +104,18 @@ class _SettingsPageState extends State<SettingsPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Kestrel ${Updates.I.latest} is out',
+                              'Kestrel ${AppUpdater.I.latest!.version} is out',
                               style: TextStyle(color: S.text, fontWeight: FontWeight.w800, fontSize: 16),
                             ),
                             Text(
-                              'This is $appVersion. Install the new APK over this one; update the PC app too.',
+                              'This is $appVersion. It installs over this one; update the PC app too.',
                               style: TextStyle(color: S.sec, fontSize: 13, height: 1.35),
                             ),
                           ],
                         ),
                       ),
                       const SizedBox(width: 10),
-                      GradButton(
-                        label: 'Update',
-                        onTap: () => launchUrl(Uri.parse(Updates.I.pageUrl), mode: LaunchMode.externalApplication),
-                      ),
+                      GradButton(label: AppUpdater.I.ready ? 'Install' : 'Update', onTap: startUpdate),
                     ],
                   ),
                 ),
@@ -328,30 +326,11 @@ class _SettingsPageState extends State<SettingsPage> {
               const Head('About'),
               Group(
                 children: [
-                  ListTile(
-                    leading: ClipRRect(borderRadius: BorderRadius.circular(9), child: Image.asset('assets/logo.png', width: 36, height: 36)),
-                    title: Text('Kestrel $appVersion', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: Text(
-                      Updates.I.checking
-                          ? 'Checking for updates…'
-                          : Updates.I.error.isNotEmpty
-                          ? Updates.I.error
-                          : Updates.I.available
-                          ? '${Updates.I.latest} is out'
-                          : Updates.I.latest.isEmpty
-                          ? 'The phone app for Kestrel'
-                          : 'Up to date',
-                      style: TextStyle(color: S.faint, fontSize: 12.5),
-                    ),
-                    trailing: TextButton(
-                      onPressed: Updates.I.checking ? null : Updates.I.check,
-                      child: Text('Check', style: TextStyle(color: L.accent)),
-                    ),
-                  ),
+                  const UpdateBox(),
                   ListTile(
                     leading: Icon(Icons.open_in_new_rounded, color: S.sec),
                     title: const Text('All releases'),
-                    onTap: () => launchUrl(Uri.parse('https://github.com/${Updates.repo}/releases'), mode: LaunchMode.externalApplication),
+                    onTap: () => launchUrl(Uri.parse('https://github.com/${AppUpdater.I.cfg.repo}/releases'), mode: LaunchMode.externalApplication),
                   ),
                 ],
               ),

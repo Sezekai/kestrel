@@ -37,6 +37,8 @@ dependencies:
   path_provider: ^2.1.7
   path: ^1.9.1
   url_launcher: ^6.3.3
+  archive: ^4.8.0
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

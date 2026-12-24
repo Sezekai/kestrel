@@ -9,10 +9,11 @@ import 'package:path_provider/path_provider.dart';
 import 'core/conn.dart';
 import 'core/log.dart';
 import 'core/store.dart';
-import 'core/updates.dart';
+import 'core/app_updater.dart';
 import 'core/version.dart';
 import 'ui/look.dart';
 import 'ui/shell.dart';
+import 'ui/update_ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,10 +32,28 @@ Future<void> main() async {
     ..maximumSizeBytes = 450 << 20;
   AppLog.I.info('Kestrel $appVersion on the phone.');
   Conn.I.useLink(Store.I.link);
-  Updates.I.start();
+  AppUpdater.setUp(
+    UpdateConfig(appName: 'Kestrel', repo: 'Sezekai/kestrel', current: appVersion, log: (m, {warn = false}) => warn ? AppLog.I.warn(m) : AppLog.I.info(m)),
+  );
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   runApp(const KestrelApp());
+  // "Updated to X" once after an update, then the update checks (a few seconds after start-up, and twice a day)
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final m = updatedMessage();
+    if (m != null) appMessenger.currentState?.showSnackBar(SnackBar(content: Text(m)));
+    startUpdateChecks(
+      (text, onUpdate) => appMessenger.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(text),
+          duration: const Duration(seconds: 10),
+          action: SnackBarAction(label: 'Update', onPressed: onUpdate),
+        ),
+      ),
+    );
+  });
 }
+
+final appMessenger = GlobalKey<ScaffoldMessengerState>();
 
 class KestrelApp extends StatefulWidget {
   const KestrelApp({super.key});

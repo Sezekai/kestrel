@@ -20,7 +20,7 @@ public partial class MainWindow
     {
         // tiles whose real shape just became known: lay out again (a few times a second at most)
         if (_shapeDirty) { _shapeDirty = false; View.ShapesChanged(); }
-        var job = _opJob is { Finished: false } o ? o : _scanJob is { Finished: false } s ? s : _thumbs.Job is { Finished: false } t ? t : null;
+        var job = _opJob is { Finished: false } o ? o : _updateJob is { Finished: false } u ? u : _scanJob is { Finished: false } s ? s : _thumbs.Job is { Finished: false } t ? t : null;
         var thumbJob = _thumbs.Job;
         if (job is null)
         {
@@ -41,8 +41,8 @@ public partial class MainWindow
         bool known = job.SizeKnown;
         JobBar.IsIndeterminate = !known;
         JobBar.Value = job.Fraction;
-        JobPct.Text = known ? $"{job.Fraction * 100:0}%  ·  {job.Done:N0} of {job.Total:N0}" : "size not known yet";
-        string times = $"{Human.Clock(job.Elapsed)} elapsed · " + (known ? Human.Left(job.SecondsLeft) : "working out time left…");
+        JobPct.Text = job == _updateJob ? UpdateAmounts() : known ? $"{job.Fraction * 100:0}%  ·  {job.Done:N0} of {job.Total:N0}" : "size not known yet";
+        string times = $"{Human.Clock(job.Elapsed)} elapsed · " + (job == _updateJob ? UpdateLeft() : known ? Human.Left(job.SecondsLeft) : "working out time left…");
         if (job == thumbJob && _thumbs.Paused) times = "Paused · " + times;
         if (job.Stalled)
         {
@@ -51,16 +51,20 @@ public partial class MainWindow
         }
         else JobTimes.Foreground = (Brush)FindResource("Sec");
         JobTimes.Text = times;
-        StopBtn.Visibility = job == thumbJob ? Visibility.Visible : Visibility.Collapsed;
-        StopBtn.Content = _thumbs.Paused ? "Resume" : "Pause";
+        StopBtn.Visibility = job == thumbJob || job == _updateJob ? Visibility.Visible : Visibility.Collapsed;
+        StopBtn.Content = job == _updateJob ? "Stop" : _thumbs.Paused ? "Resume" : "Pause";
 
         JobPill.Visibility = Visibility.Visible;
-        PillText.Text = known ? $"{job.Name} {job.Done:N0}/{job.Total:N0}" : job.Name;
+        PillText.Text = job == _updateJob || !known ? job.Name : $"{job.Name} {job.Done:N0}/{job.Total:N0}";
         PillBar.IsIndeterminate = !known; PillBar.Value = job.Fraction;
         PillPct.Text = known ? $"{job.Fraction * 100:0}%" : "";
     }
 
-    private void OnPauseThumbs(object s, RoutedEventArgs e) { _thumbs.Paused = !_thumbs.Paused; UpdateStatus(); }
+    private void OnPauseThumbs(object s, RoutedEventArgs e)
+    {
+        if (_updateJob is { Finished: false }) { StopUpdate(); return; }
+        _thumbs.Paused = !_thumbs.Paused; UpdateStatus();
+    }
     private void OnPillClick(object s, System.Windows.Input.MouseButtonEventArgs e) => ShowLog();
 
     // ---- toasts ----

@@ -25,6 +25,14 @@ public sealed class JobProgress
     public void Step(int n = 1) { Interlocked.Add(ref _done, n); Volatile.Write(ref _lastChange, _clock.ElapsedMilliseconds); }
     public void Finish() => Finished = true;
 
+    /// <summary>Sets how much is done (for jobs measured as they go, like a download).</summary>
+    public void SetDone(int done)
+    {
+        if (done == Volatile.Read(ref _done)) return;
+        Volatile.Write(ref _done, Math.Max(0, done));
+        Volatile.Write(ref _lastChange, _clock.ElapsedMilliseconds);
+    }
+
     public double Elapsed => _clock.Elapsed.TotalSeconds;
     public bool SizeKnown => Total > 0;
 

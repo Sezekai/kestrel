@@ -50,6 +50,9 @@ public sealed class AppSettings
     public List<string> PinnedFolders { get; set; } = new();
     public List<string> RecentFolders { get; set; } = new();
 
+    /// <summary>The version that ran last time, to say "Updated to X" once after an update.</summary>
+    public string LastVersion { get; set; } = "";
+
     // the phone app
     public bool PhoneServer { get; set; } = true;
     public int PhonePort { get; set; } = 47831;

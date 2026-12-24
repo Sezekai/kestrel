@@ -56,6 +56,12 @@ jobs:
           New-Item -ItemType Directory -Force publish/Kestrel/App/tools | Out-Null
           Copy-Item tools\ffmpeg.exe, tools\ffprobe.exe, tools\*.dll, tools\*.txt publish/Kestrel/App/tools/ -ErrorAction SilentlyContinue
           Copy-Item README-WINDOWS.txt "publish/Kestrel/READ ME FIRST.txt"
+          # the update kit (app-standards/updates): the swap script and app-info.json go in App
+          $v = "${{ steps.ver.outputs.version }}"
+          Copy-Item tools\updates\apply-update.ps1 publish/Kestrel/App/
+          $info = [ordered]@{ schema = 1; id = "kestrel"; name = "Kestrel"; version = $v; repo = "Sezekai/kestrel"; exe = "Kestrel.exe";
+            quitArg = "--quit"; windowsAsset = "-windows.zip"; androidAsset = "-android.apk"; androidPackage = "com.sezekai.kestrel"; processNames = @() }
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path publish/Kestrel/App) "app-info.json"), ($info | ConvertTo-Json))
 
       - name: Self-test of the packaged app (opens every screen on a small test folder, saves pictures, closes)
         shell: pwsh
@@ -81,12 +87,16 @@ jobs:
         shell: pwsh
         run: |
           $v = "${{ steps.ver.outputs.version }}"
-          Compress-Archive -Path publish/Kestrel -DestinationPath "Kestrel-v$v-win-x64.zip" -Force
+          Compress-Archive -Path publish/Kestrel -DestinationPath "Kestrel-v$v-windows.zip" -Force
+
+      - name: Test updating from inside the app, and --quit
+        shell: pwsh
+        run: ./tools/updates/test-update.ps1 -Package "publish\Kestrel" -Zip "Kestrel-v${{ steps.ver.outputs.version }}-windows.zip" -Version "${{ steps.ver.outputs.version }}" -Exe "Kestrel.exe" -Prefix "KESTREL"
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: Kestrel-v${{ steps.ver.outputs.version }}-win-x64.zip
+          path: Kestrel-v${{ steps.ver.outputs.version }}-windows.zip
           retention-days: 2
 
       - uses: actions/upload-artifact@v4
@@ -207,8 +217,8 @@ jobs:
           if [ -f "notes/$tag.md" ]; then cp "notes/$tag.md" release-notes.md; else echo "Kestrel $tag" > release-notes.md; fi
           ls -la *.zip *.apk
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" Kestrel-*-win-x64.zip Kestrel-*-android.apk --clobber
+            gh release upload "$tag" Kestrel-*-windows.zip Kestrel-*-android.apk --clobber
             gh release edit "$tag" --notes-file release-notes.md
           else
-            gh release create "$tag" Kestrel-*-win-x64.zip Kestrel-*-android.apk --target "$GITHUB_SHA" --title "Kestrel $tag" --notes-file release-notes.md --latest
+            gh release create "$tag" Kestrel-*-windows.zip Kestrel-*-android.apk --target "$GITHUB_SHA" --title "Kestrel $tag" --notes-file release-notes.md --latest
           fi
